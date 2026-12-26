@@ -113,7 +113,8 @@ public sealed record PendingJobPayload(
     [property: JsonPropertyName("candidate_title")] string CandidateTitle,
     [property: JsonPropertyName("candidate_content")] string CandidateContent,
     [property: JsonPropertyName("matches")] List<SimilarityMatchDto> Matches,
-    [property: JsonPropertyName("created_at")] string CreatedAt
+    [property: JsonPropertyName("created_at")] string CreatedAt,
+    [property: JsonPropertyName("original_content")] string? OriginalContent = null
 );
 
 public sealed record ConfirmResponse(

@@ -112,6 +112,37 @@ public sealed class VaultSyncService
             .ToList();
     }
 
+    public List<string> GetExistingTags(int maxTags = 50)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var filePath in ListNoteFiles())
+        {
+            try
+            {
+                var content = File.ReadAllText(filePath, Encoding.UTF8);
+                foreach (var tag in ExtractFrontmatterTags(content))
+                {
+                    var normalized = tag.Trim().ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(normalized))
+                    {
+                        counts[normalized] = counts.TryGetValue(normalized, out var c) ? c + 1 : 1;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore unreadable note while scanning tags
+            }
+        }
+
+        return counts
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Take(Math.Max(1, maxTags))
+            .Select(kv => kv.Key)
+            .ToList();
+    }
+
     public int CountIndexedNotes()
     {
         using var conn = CreateConnection();
