@@ -193,7 +193,7 @@ public sealed class GeminiService
     private static string BuildExtractionPrompt(string sourceNoun, IReadOnlyList<string> existingTags)
     {
         var tagHint = existingTags.Count > 0
-            ? $"\n- Tag sẵn có trong Vault (ưu tiên tái sử dụng nếu khớp chủ đề, chỉ tạo tag mới khi cần): {string.Join(", ", existingTags)}."
+            ? $"\n- Tag sẵn có trong Vault: {string.Join(", ", existingTags)}. CHỈ tái sử dụng tag sẵn có khi THỰC SỰ cùng chủ đề; nếu khác chủ đề thì bắt buộc tạo 2–5 tag mới sát nội dung."
             : string.Empty;
 
         return $"""

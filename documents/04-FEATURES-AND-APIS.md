@@ -15,6 +15,8 @@
 ### Chi tiết Payload Endpoints
 - **`GET /health`** → `{ status, gemini_configured, video_model, embed_model, vault_exists, notes_dir_exists, cookies_exists, yt_dlp_available, indexed_notes, pending_count }`
 - **`GET /pending`** → `{ items: PendingJobPayload[], count: number }`
+- **`POST /queue`** (`202 Accepted`) → Body `{ "url": "..." }` đẩy vào hàng đợi nền (`AnalyzeQueueService`), hỗ trợ video ngắn, IG Carousel (`/p/`) và bài viết Web (qua anti-SSRF).
+- **`GET /queue`** → `{ items: QueueJobSnapshot[], active_count, queued_count }` theo dõi tiến trình real-time (`queued` → `download` → `extract` → `embed` → `dedup` → `done`/`error`).
 - **`POST /analyze`**
   - Request: `{ "url": "https://..." }` (validate allowlist domain + chặn SSRF; chỉ gửi `cookies.txt` khi host là `instagram.com` / `*.instagram.com`)
   - Response: `PendingJobPayload` (KHÔNG trả lại `url`/`reel_id`)
@@ -30,7 +32,8 @@
 | Module / Feature | Endpoint / Screen | Status | Key Files | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Vault mới & Index** | `Knowledge Index.md` | ✅ Done | `<VAULT_PATH>/Knowledge/Knowledge Index.md` | Đã khởi tạo tách riêng khỏi các Vault khác |
-| **Chrome Side Panel UI** | `sidepanel.html` / `background.js` | ✅ Scaffolded | `extension/manifest.json`, `extension/sidepanel.js` | UI lấy URL, preview, override & confirm |
+| **Floating Mini-Popup UI** | `content.js` / `background.js` | ✅ Implemented (MV3) | `extension/manifest.json`, `extension/content.js`, `extension/background.js` | Shadow DOM overlay, auto-fill URL + SPA watcher, `Alt+S`, badge, Diff View |
+| **Background Queue & Multi-Source** | `POST /queue`, `GET /queue` | ✅ Implemented (`.NET 8`) | `backend/Services/AnalyzeQueueService.cs`, `backend/Services/WebContentService.cs` | `Channel<T>` + `BackgroundService`, bài viết Web & IG Carousel, anti-SSRF |
 | **Health Check** | `GET /health` | ✅ Implemented (`.NET 8`) | `backend/Program.cs` | Trả trạng thái server, Gemini key, Vault, cookies, `yt-dlp` |
 | **List Pending Jobs** | `GET /pending` | ✅ Implemented (`.NET 8`) | `backend/Services/VaultSyncService.cs` | Đọc từ `pending_jobs` trong `cache.db` (pure knowledge) |
 | **Analyze Video Pipeline** | `POST /analyze` | ✅ Implemented (`.NET 8`) | `backend/Services/MediaService.cs`, `backend/Services/GeminiService.cs` | Allowlist + anti-SSRF + scoped cookies + Gemini REST + dedup Top 3 |
