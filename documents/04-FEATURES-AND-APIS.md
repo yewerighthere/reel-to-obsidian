@@ -18,6 +18,9 @@
 - **`POST /analyze`**
   - Request: `{ "url": "https://..." }` (validate allowlist domain + chặn SSRF; chỉ gửi `cookies.txt` khi host là `instagram.com` / `*.instagram.com`)
   - Response: `PendingJobPayload` (KHÔNG trả lại `url`/`reel_id`)
+- **`POST /analyze/stream`** *(SSE `text/event-stream`)*
+  - Request: `{ "url": "https://..." }`
+  - Events: `stage` (`download` → `extract` → `embed` → `dedup`), `done` (`PendingJobPayload`), `error` (`{ stage, detail }`)
 - **`POST /confirm`**
   - Request: `{ "job_id": "...", "action": "CREATE|MERGE|SKIP", "title"?: "...", "content"?: "...", "target_note"?: "..." }`
   - Response: `{ status: "ok", action, saved_note?, backup_file?, message }` *(chỉ trả tên file backup, không trả đường dẫn tuyệt đối ổ cứng)*
