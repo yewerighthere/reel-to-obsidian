@@ -5,7 +5,64 @@ const healthMeta = document.getElementById("healthMeta");
 const urlInput = document.getElementById("urlInput");
 const grabTabBtn = document.getElementById("grabTabBtn");
 const analyzeBtn = document.getElementById("analyzeBtn");
+const progressBox = document.getElementById("progressBox");
+const progressSteps = document.getElementById("progressSteps");
 const statusBox = document.getElementById("statusBox");
+
+const ANALYZE_STAGES = [
+  { id: "download", label: "Tải video tạm (yt-dlp)" },
+  { id: "extract", label: "Upload & trích xuất kiến thức (Gemini)" },
+  { id: "embed", label: "Đồng bộ embedding & so khớp Top 3" },
+  { id: "dedup", label: "Đánh giá trùng lặp (CREATE / MERGE / SKIP)" },
+  { id: "done", label: "Tạo bản nháp chờ duyệt" },
+];
+
+const stepNodes = new Map();
+
+function initProgressStepper() {
+  progressSteps.replaceChildren();
+  stepNodes.clear();
+  for (const stage of ANALYZE_STAGES) {
+    const li = document.createElement("li");
+    li.className = "step-item";
+
+    const dot = document.createElement("span");
+    dot.className = "step-dot";
+    dot.textContent = "•";
+
+    const label = document.createElement("span");
+    label.textContent = stage.label;
+
+    li.appendChild(dot);
+    li.appendChild(label);
+    progressSteps.appendChild(li);
+    stepNodes.set(stage.id, { li, dot });
+  }
+  progressBox.classList.remove("hidden");
+}
+
+function setProgressStage(activeId, state = "active") {
+  const activeIdx = ANALYZE_STAGES.findIndex((s) => s.id === activeId);
+  if (activeIdx < 0) return;
+
+  ANALYZE_STAGES.forEach((stage, idx) => {
+    const node = stepNodes.get(stage.id);
+    if (!node) return;
+    if (idx < activeIdx || (state === "done" && idx <= activeIdx)) {
+      node.li.className = "step-item step-done";
+      node.dot.textContent = "✓";
+    } else if (idx === activeIdx && state === "error") {
+      node.li.className = "step-item step-error";
+      node.dot.textContent = "✕";
+    } else if (idx === activeIdx) {
+      node.li.className = "step-item step-active";
+      node.dot.textContent = "";
+    } else {
+      node.li.className = "step-item";
+      node.dot.textContent = "•";
+    }
+  });
+}
 const pendingCount = document.getElementById("pendingCount");
 const pendingList = document.getElementById("pendingList");
 const refreshBtn = document.getElementById("refreshBtn");
@@ -330,21 +387,97 @@ async function analyzeUrl() {
   }
 
   analyzeBtn.disabled = true;
-  analyzeBtn.textContent = "Đang phân tích video...";
-  showStatus("Đang tải video tạm, trích xuất kiến thức bằng Gemini và kiểm tra trùng lặp...", "info");
+  analyzeBtn.textContent = "Đang phân tích...";
+  clearStatus();
+  initProgressStepper();
+  setProgressStage("download", "active");
 
+  let lastStage = "download";
   try {
-    const result = await fetchJson("/analyze", {
+    const res = await fetch(`${API_BASE}/analyze/stream`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
+
+    if (!res.ok) {
+      let errData = {};
+      try {
+        errData = await res.json();
+      } catch {
+        errData = {};
+      }
+      throw new Error(errData.detail || `Lỗi HTTP ${res.status}`);
+    }
+
+    if (!res.body) {
+      throw new Error("Trình duyệt không hỗ trợ đọc luồng tiến trình.");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let finalResult = null;
+    let streamError = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() || "";
+
+      for (const frame of frames) {
+        if (!frame.trim()) continue;
+        let eventName = "message";
+        const dataLines = [];
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (dataLines.length === 0) continue;
+
+        let parsed = {};
+        try {
+          parsed = JSON.parse(dataLines.join("\n"));
+        } catch {
+          continue;
+        }
+
+        if (eventName === "stage" && parsed.stage) {
+          lastStage = parsed.stage;
+          setProgressStage(parsed.stage, "active");
+        } else if (eventName === "done") {
+          finalResult = parsed;
+          setProgressStage("done", "done");
+        } else if (eventName === "error") {
+          lastStage = parsed.stage || lastStage;
+          streamError = parsed.detail || "Phân tích video thất bại.";
+        }
+      }
+    }
+
+    if (streamError) {
+      setProgressStage(lastStage, "error");
+      throw new Error(streamError);
+    }
+
+    if (!finalResult) {
+      throw new Error("Luồng phân tích kết thúc nhưng không nhận được kết quả.");
+    }
+
     showStatus(
-      `Đã tạo bản nháp chờ duyệt (${result.suggested_action}). Hãy xem lại bên dưới.`,
+      `Đã tạo bản nháp chờ duyệt (${finalResult.suggested_action}). Hãy xem lại bên dưới.`,
       "success"
     );
     urlInput.value = "";
     await Promise.all([loadPending(), checkHealth()]);
   } catch (err) {
+    setProgressStage(lastStage, "error");
     showStatus(`Phân tích thất bại: ${err.message}`, "error");
   } finally {
     analyzeBtn.disabled = false;
