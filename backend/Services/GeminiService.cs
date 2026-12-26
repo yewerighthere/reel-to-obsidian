@@ -60,7 +60,10 @@ public sealed class GeminiService
         return key;
     }
 
-    public async Task<CandidateNote> ExtractKnowledgeFromVideoAsync(string videoFilePath, CancellationToken ct)
+    public async Task<CandidateNote> ExtractKnowledgeFromVideoAsync(
+        string videoFilePath,
+        IReadOnlyList<string> existingTags,
+        CancellationToken ct)
     {
         var apiKey = RequireApiKey();
         var mimeType = GetMimeType(videoFilePath);
@@ -72,47 +75,7 @@ public sealed class GeminiService
             uploadedName = uploaded.Name;
 
             var activeFile = await WaitForFileActiveAsync(uploaded.Name, apiKey, TimeSpan.FromMinutes(3), ct);
-
-            const string prompt = """
-                Hãy xem và nghe toàn bộ video này, sau đó chắt lọc CHỈ phần kiến thức thuần túy để lưu vào Obsidian.
-                Quy tắc BẮT BUỘC:
-                - 100% tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8) cho `title`, `tldr`, `heading` và `items` (chỉ giữ nguyên tên riêng/thuật ngữ kỹ thuật tiếng Anh chuẩn và `tags` không dấu).
-                - TUYỆT ĐỐI KHÔNG viết tiếng Việt không dấu.
-                - KHÔNG nhắc tới nguồn video, URL, reel_id, Instagram, tên creator, CTA follow/like/share.
-                - KHÔNG bịa thêm kiến thức ngoài nội dung video.
-                - `title`: tiêu đề tiếng Việt có dấu ngắn gọn, rõ chủ đề.
-                - `tags`: 2–5 tag kebab-case chữ thường không dấu (vd: ui-design, productivity).
-                - `tldr`: 1–2 câu tiếng Việt có dấu tóm tắt cốt lõi, đi thẳng vào trọng tâm.
-                - `sections`: tổ chức nội dung thật gọn gàng, dễ quét mắt (1 đến 4 nhóm hợp lý):
-                  * `heading`: tên nhóm ngắn gọn bằng tiếng Việt có dấu (để chuỗi rỗng "" nếu nội dung chỉ có 1 danh sách đơn giản).
-                  * `items`: các ý chính hoặc bước thực hiện; mỗi ý nên bắt đầu bằng `**Tên mục / Công cụ / Bước**: mô tả ngắn gọn, rõ ràng`.
-                """;
-
-            var schema = new
-            {
-                type = "OBJECT",
-                properties = new
-                {
-                    title = new { type = "STRING" },
-                    tags = new { type = "ARRAY", items = new { type = "STRING" } },
-                    tldr = new { type = "STRING" },
-                    sections = new
-                    {
-                        type = "ARRAY",
-                        items = new
-                        {
-                            type = "OBJECT",
-                            properties = new
-                            {
-                                heading = new { type = "STRING" },
-                                items = new { type = "ARRAY", items = new { type = "STRING" } }
-                            },
-                            required = new[] { "heading", "items" }
-                        }
-                    }
-                },
-                required = new[] { "title", "tags", "tldr", "sections" }
-            };
+            var prompt = BuildExtractionPrompt("video này", existingTags);
 
             var body = new
             {
@@ -131,27 +94,11 @@ public sealed class GeminiService
                 {
                     temperature = 0.2,
                     responseMimeType = "application/json",
-                    responseSchema = schema
+                    responseSchema = BuildExtractionSchema()
                 }
             };
 
-            var jsonText = await GenerateJsonAsync(body, apiKey, ct);
-            var extracted = JsonSerializer.Deserialize<ExtractedKnowledge>(jsonText, JsonOptions)
-                ?? throw new InvalidOperationException("Không parse được dữ liệu kiến thức từ Gemini.");
-
-            var tags = NormalizeTags(extracted.Tags);
-            var cleanTitle = string.IsNullOrWhiteSpace(extracted.Title) ? "Ghi chú kiến thức" : extracted.Title.Trim();
-            var cleanTldr = extracted.Tldr?.Trim() ?? string.Empty;
-            var cleanSections = (extracted.Sections ?? [])
-                .Select(sec => new KnowledgeSection(
-                    sec.Heading?.Trim() ?? string.Empty,
-                    (sec.Items ?? []).Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)).ToList()
-                ))
-                .Where(sec => sec.Items.Count > 0)
-                .ToList();
-
-            var markdown = BuildMarkdown(cleanTitle, tags, cleanTldr, cleanSections);
-            return new CandidateNote(cleanTitle, tags, cleanTldr, cleanSections, markdown);
+            return await GenerateCandidateNoteAsync(body, apiKey, ct);
         }
         finally
         {
@@ -160,6 +107,75 @@ public sealed class GeminiService
                 await TryDeleteFileAsync(uploadedName, apiKey);
             }
         }
+    }
+
+    private static string BuildExtractionPrompt(string sourceNoun, IReadOnlyList<string> existingTags)
+    {
+        var tagHint = existingTags.Count > 0
+            ? $"\n- Tag sẵn có trong Vault (ưu tiên tái sử dụng nếu khớp chủ đề, chỉ tạo tag mới khi cần): {string.Join(", ", existingTags)}."
+            : string.Empty;
+
+        return $"""
+            Hãy phân tích toàn bộ nội dung {sourceNoun}, sau đó chắt lọc CHỈ phần kiến thức thuần túy để lưu vào Obsidian.
+            Quy tắc BẮT BUỘC:
+            - 100% tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8) cho `title`, `tldr`, `heading` và `items` (chỉ giữ nguyên tên riêng/thuật ngữ kỹ thuật tiếng Anh chuẩn và `tags` không dấu).
+            - TUYỆT ĐỐI KHÔNG viết tiếng Việt không dấu.
+            - KHÔNG nhắc tới nguồn, URL, reel_id, Instagram, tên tác giả/creator, CTA follow/like/share.
+            - KHÔNG bịa thêm kiến thức ngoài nội dung gốc.
+            - `title`: tiêu đề tiếng Việt có dấu ngắn gọn, rõ chủ đề.
+            - `tags`: 2–5 tag kebab-case chữ thường không dấu (vd: ui-design, productivity).{tagHint}
+            - `tldr`: 1–2 câu tiếng Việt có dấu tóm tắt cốt lõi, đi thẳng vào trọng tâm.
+            - `sections`: tổ chức nội dung thật gọn gàng, dễ quét mắt (1 đến 4 nhóm hợp lý):
+              * `heading`: tên nhóm ngắn gọn bằng tiếng Việt có dấu (để chuỗi rỗng "" nếu nội dung chỉ có 1 danh sách đơn giản).
+              * `items`: các ý chính hoặc bước thực hiện; mỗi ý nên bắt đầu bằng `**Tên mục / Công cụ / Bước**: mô tả ngắn gọn, rõ ràng`.
+            """;
+    }
+
+    private static object BuildExtractionSchema() => new
+    {
+        type = "OBJECT",
+        properties = new
+        {
+            title = new { type = "STRING" },
+            tags = new { type = "ARRAY", items = new { type = "STRING" } },
+            tldr = new { type = "STRING" },
+            sections = new
+            {
+                type = "ARRAY",
+                items = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        heading = new { type = "STRING" },
+                        items = new { type = "ARRAY", items = new { type = "STRING" } }
+                    },
+                    required = new[] { "heading", "items" }
+                }
+            }
+        },
+        required = new[] { "title", "tags", "tldr", "sections" }
+    };
+
+    private async Task<CandidateNote> GenerateCandidateNoteAsync(object body, string apiKey, CancellationToken ct)
+    {
+        var jsonText = await GenerateJsonAsync(body, apiKey, ct);
+        var extracted = JsonSerializer.Deserialize<ExtractedKnowledge>(jsonText, JsonOptions)
+            ?? throw new InvalidOperationException("Không parse được dữ liệu kiến thức từ Gemini.");
+
+        var tags = NormalizeTags(extracted.Tags);
+        var cleanTitle = string.IsNullOrWhiteSpace(extracted.Title) ? "Ghi chú kiến thức" : extracted.Title.Trim();
+        var cleanTldr = extracted.Tldr?.Trim() ?? string.Empty;
+        var cleanSections = (extracted.Sections ?? [])
+            .Select(sec => new KnowledgeSection(
+                sec.Heading?.Trim() ?? string.Empty,
+                (sec.Items ?? []).Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)).ToList()
+            ))
+            .Where(sec => sec.Items.Count > 0)
+            .ToList();
+
+        var markdown = BuildMarkdown(cleanTitle, tags, cleanTldr, cleanSections);
+        return new CandidateNote(cleanTitle, tags, cleanTldr, cleanSections, markdown);
     }
 
     public async Task<float[]> ComputeEmbeddingAsync(string text, CancellationToken ct)
@@ -208,6 +224,7 @@ public sealed class GeminiService
     public async Task<ResolvedDedup> DecideDedupActionAsync(
         CandidateNote candidate,
         List<SimilarityMatch> topMatches,
+        IReadOnlyList<string> existingTags,
         CancellationToken ct)
     {
         if (topMatches.Count == 0)
@@ -233,6 +250,10 @@ public sealed class GeminiService
             matchesBuilder.AppendLine();
         }
 
+        var tagHint = existingTags.Count > 0
+            ? $"\n- Tag sẵn có trong Vault (ưu tiên tái sử dụng để tránh phân mảnh): {string.Join(", ", existingTags)}."
+            : string.Empty;
+
         var prompt = $"""
             Bạn là trợ lý quản lý kho kiến thức Obsidian cá nhân.
             Hãy so sánh KIẾN THỨC MỚI với TOP các ghi chú có sẵn bên dưới và đề xuất đúng 1 hành động:
@@ -244,7 +265,7 @@ public sealed class GeminiService
             - Chỉ giữ kiến thức thuần túy (KHÔNG thêm URL nguồn, reel_id hay metadata mạng xã hội).
             - Nếu chọn `MERGE`, `target_note` PHẢI đúng tên file trong danh sách ứng viên, và `merged_markdown` phải giữ đúng định dạng Obsidian gọn gàng: frontmatter YAML chỉ gồm `tags:` -> `# Tiêu đề` -> callout `> [!summary] TL;DR` -> `## Điểm chính / Các bước` (có thể chia `### Nhóm` và gạch đầu dòng `**Tên mục**: mô tả`).
             - Nếu chọn `SKIP`, `target_note` PHẢI đúng tên file ứng viên bị trùng.
-            - Phản hồi hoàn toàn bằng tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8), TUYỆT ĐỐI không viết không dấu.
+            - Phản hồi hoàn toàn bằng tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8), TUYỆT ĐỐI không viết không dấu.{tagHint}
 
             ## KIẾN THỨC MỚI
             {candidate.Markdown}
@@ -590,6 +611,42 @@ public sealed class GeminiService
             }
         }
 
+        return sb.ToString().Replace("\r\n", "\n");
+    }
+
+    public static string AppendRelatedWikilinks(
+        string markdown,
+        List<SimilarityMatch> topMatches,
+        string? excludeNoteName,
+        double minScore = 0.75)
+    {
+        if (markdown.Contains("## Liên quan", StringComparison.OrdinalIgnoreCase))
+        {
+            return markdown;
+        }
+
+        var related = topMatches
+            .Where(m => m.Score >= minScore &&
+                (string.IsNullOrEmpty(excludeNoteName) || !string.Equals(m.NoteName, excludeNoteName, StringComparison.OrdinalIgnoreCase)))
+            .Take(3)
+            .Select(m => m.Title.Trim())
+            .Where(t => !string.IsNullOrEmpty(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (related.Count == 0)
+        {
+            return markdown;
+        }
+
+        var sb = new StringBuilder(markdown.TrimEnd());
+        sb.AppendLine();
+        sb.AppendLine();
+        sb.AppendLine("## Liên quan");
+        foreach (var title in related)
+        {
+            sb.AppendLine($"- [[{title}]]");
+        }
         return sb.ToString().Replace("\r\n", "\n");
     }
 
