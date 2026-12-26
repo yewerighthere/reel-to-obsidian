@@ -24,8 +24,8 @@
   - Request: `{ "url": "https://..." }`
   - Events: `stage` (`download` → `extract` → `embed` → `dedup`), `done` (`PendingJobPayload`), `error` (`{ stage, detail }`)
 - **`POST /confirm`**
-  - Request: `{ "job_id": "...", "action": "CREATE|MERGE|SKIP", "title"?: "...", "content"?: "...", "target_note"?: "..." }`
-  - Response: `{ status: "ok", action, saved_note?, backup_file?, message }` *(chỉ trả tên file backup, không trả đường dẫn tuyệt đối ổ cứng)*
+  - Request: `{ "job_id": "...", "action": "CREATE|MERGE|SKIP", "title"?: "...", "content"?: "...", "target_note"?: "...", "folder"?: "Tech-AI|Design-UI|Cooking|..." }`
+  - Response: `{ status: "ok", action, saved_note?, backup_file?, message }` *(chỉ trả relative path `<Category>/<Note>.md` và tên file backup, không trả đường dẫn tuyệt đối ổ cứng)*
 
 ## 2. Feature & Endpoint Status Matrix
 

@@ -4,7 +4,7 @@ Hộp nổi 1-click (**Floating Mini-Popup MV3**) chắt lọc **kiến thức t
 
 > **Nguyên tắc dữ liệu & bảo mật**:
 > - Vault riêng (`<VAULT_PATH>`, mặc định `<USER_HOME>\Documents\KnowledgeVault`), tách biệt hoàn toàn với các Vault cá nhân khác.
-> - Note lưu phẳng trong `Knowledge/` kèm YAML `tags` chuẩn hóa, callout `> [!summary] TL;DR`, `## Điểm chính / Các bước`, `## Liên quan` (`[[Wikilinks]]`) và tự động cập nhật `Knowledge Index.md`.
+> - Note tự động phân loại vào **subfolder 1 cấp theo chủ đề tiếng Anh** (`Knowledge/Tech-AI/`, `Knowledge/Design-UI/`, `Knowledge/Cooking/`, ...) kèm YAML `tags`, callout `> [!summary] TL;DR`, `## Điểm chính / Các bước`, `## Liên quan` (`[[Wikilinks]]`) và tự động gom nhóm trong `Knowledge Index.md`.
 > - **Pure knowledge only**: không lưu `reel_id`, URL nguồn hay metadata mạng xã hội.
 > - Dữ liệu kỹ thuật (`cache.db`, `.backup/`) nằm trong `backend/data/`, **không** đặt trong Vault.
 > - Video/ảnh tải tạm và file upload trên Gemini luôn được xóa ngay trong `finally`.

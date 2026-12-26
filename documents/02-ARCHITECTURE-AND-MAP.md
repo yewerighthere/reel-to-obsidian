@@ -53,7 +53,10 @@ reel-to-obsidian/
 ```text
 <VAULT_PATH>\
 └── Knowledge\
-    └── Knowledge Index.md              # Tự động đồng bộ giữa AUTO-INDEX markers
+    ├── Knowledge Index.md              # Tự động đồng bộ & gom nhóm theo subfolder giữa AUTO-INDEX markers
+    ├── Tech-AI\                        # Ví dụ subfolder chủ đề tiếng Anh (1 cấp)
+    ├── Design-UI\
+    └── Cooking\
 ```
 
 ## 3. Key Entry Points & Commands

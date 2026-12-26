@@ -83,6 +83,7 @@ public sealed class AnalyzeQueueService : BackgroundService
         }
 
         var existingTags = _vault.GetExistingTags();
+        var existingFolders = _vault.GetExistingFolders();
         CandidateNote candidate;
 
         if (sourceKind == SourceKind.WebArticle)
@@ -91,7 +92,7 @@ public sealed class AnalyzeQueueService : BackgroundService
             var (pageTitle, articleText) = await _webContent.FetchWebArticleAsync(validatedUri, ct);
 
             await NotifyAsync("extract", "Đang trích xuất kiến thức bằng Gemini...");
-            candidate = await _gemini.ExtractKnowledgeFromTextAsync(pageTitle, articleText, existingTags, ct);
+            candidate = await _gemini.ExtractKnowledgeFromTextAsync(pageTitle, articleText, existingTags, existingFolders, ct);
         }
         else if (sourceKind == SourceKind.InstagramPost)
         {
@@ -115,14 +116,14 @@ public sealed class AnalyzeQueueService : BackgroundService
                 using (videoSession)
                 {
                     await NotifyAsync("extract", "Đang upload & trích xuất kiến thức bằng Gemini...");
-                    candidate = await _gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, existingTags, ct);
+                    candidate = await _gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, existingTags, existingFolders, ct);
                 }
             }
             else
             {
                 using var carousel = await _webContent.FetchInstagramCarouselAsync(validatedUri, ct);
                 await NotifyAsync("extract", "Đang trích xuất kiến thức từ ảnh Instagram bằng Gemini...");
-                candidate = await _gemini.ExtractKnowledgeFromImagesAsync(carousel.ImagePaths, carousel.Caption, existingTags, ct);
+                candidate = await _gemini.ExtractKnowledgeFromImagesAsync(carousel.ImagePaths, carousel.Caption, existingTags, existingFolders, ct);
             }
         }
         else
@@ -136,7 +137,7 @@ public sealed class AnalyzeQueueService : BackgroundService
             using var videoSession = await _media.DownloadTempVideoAsync(validatedUri, ct);
 
             await NotifyAsync("extract", "Đang upload & trích xuất kiến thức bằng Gemini...");
-            candidate = await _gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, existingTags, ct);
+            candidate = await _gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, existingTags, existingFolders, ct);
         }
 
         // Sync Vault embeddings incrementally & find Top-K similar notes.
@@ -172,7 +173,9 @@ public sealed class AnalyzeQueueService : BackgroundService
             CandidateContent: candidateWithLinks,
             Matches: topMatches.Select(m => new SimilarityMatchDto(m.NoteName, m.Title, m.Score)).ToList(),
             CreatedAt: DateTimeOffset.UtcNow.ToString("O"),
-            OriginalContent: originalContent
+            OriginalContent: originalContent,
+            Folder: candidate.Category,
+            ExistingFolders: existingFolders
         );
 
         _vault.SavePendingJob(payload);

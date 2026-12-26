@@ -71,7 +71,8 @@ public sealed record ConfirmRequest(
     [property: JsonPropertyName("action")] string? Action,
     [property: JsonPropertyName("title")] string? Title = null,
     [property: JsonPropertyName("content")] string? Content = null,
-    [property: JsonPropertyName("target_note")] string? TargetNote = null
+    [property: JsonPropertyName("target_note")] string? TargetNote = null,
+    [property: JsonPropertyName("folder")] string? Folder = null
 );
 
 public sealed record ErrorResponse(
@@ -114,7 +115,9 @@ public sealed record PendingJobPayload(
     [property: JsonPropertyName("candidate_content")] string CandidateContent,
     [property: JsonPropertyName("matches")] List<SimilarityMatchDto> Matches,
     [property: JsonPropertyName("created_at")] string CreatedAt,
-    [property: JsonPropertyName("original_content")] string? OriginalContent = null
+    [property: JsonPropertyName("original_content")] string? OriginalContent = null,
+    [property: JsonPropertyName("folder")] string? Folder = null,
+    [property: JsonPropertyName("existing_folders")] List<string>? ExistingFolders = null
 );
 
 public sealed record ConfirmResponse(
@@ -165,6 +168,7 @@ public sealed record KnowledgeSection(
 
 public sealed record ExtractedKnowledge(
     [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("category")] string? Category,
     [property: JsonPropertyName("tags")] List<string> Tags,
     [property: JsonPropertyName("tldr")] string Tldr,
     [property: JsonPropertyName("sections")] List<KnowledgeSection> Sections
@@ -172,6 +176,7 @@ public sealed record ExtractedKnowledge(
 
 public sealed record CandidateNote(
     string Title,
+    string Category,
     List<string> Tags,
     string Tldr,
     List<KnowledgeSection> Sections,

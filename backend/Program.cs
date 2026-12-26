@@ -328,7 +328,8 @@ app.MapPost("/confirm", async (
     {
         if (action == "CREATE")
         {
-            var savedNote = await vault.CreateNoteAsync(title, content, embedFn, ct);
+            var folder = string.IsNullOrWhiteSpace(req.Folder) ? job.Folder : req.Folder.Trim();
+            var savedNote = await vault.CreateNoteAsync(title, content, folder, embedFn, ct);
             vault.DeletePendingJob(req.JobId);
             return Results.Ok(new ConfirmResponse(
                 Status: "ok",

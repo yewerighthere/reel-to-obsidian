@@ -63,6 +63,7 @@ public sealed class GeminiService
     public async Task<CandidateNote> ExtractKnowledgeFromVideoAsync(
         string videoFilePath,
         IReadOnlyList<string> existingTags,
+        IReadOnlyList<string> existingFolders,
         CancellationToken ct)
     {
         var apiKey = RequireApiKey();
@@ -75,7 +76,7 @@ public sealed class GeminiService
             uploadedName = uploaded.Name;
 
             var activeFile = await WaitForFileActiveAsync(uploaded.Name, apiKey, TimeSpan.FromMinutes(3), ct);
-            var prompt = BuildExtractionPrompt("video này", existingTags);
+            var prompt = BuildExtractionPrompt("video này", existingTags, existingFolders);
 
             var body = new
             {
@@ -113,10 +114,11 @@ public sealed class GeminiService
         string pageTitle,
         string articleText,
         IReadOnlyList<string> existingTags,
+        IReadOnlyList<string> existingFolders,
         CancellationToken ct)
     {
         var apiKey = RequireApiKey();
-        var prompt = BuildExtractionPrompt("bài viết dưới đây", existingTags);
+        var prompt = BuildExtractionPrompt("bài viết dưới đây", existingTags, existingFolders);
         var fullInput = string.IsNullOrWhiteSpace(pageTitle)
             ? $"{prompt}\n\n## NỘI DUNG BÀI VIẾT\n{articleText}"
             : $"{prompt}\n\n## TIÊU ĐỀ TRANG\n{pageTitle}\n\n## NỘI DUNG BÀI VIẾT\n{articleText}";
@@ -142,10 +144,11 @@ public sealed class GeminiService
         IReadOnlyList<string> imagePaths,
         string captionText,
         IReadOnlyList<string> existingTags,
+        IReadOnlyList<string> existingFolders,
         CancellationToken ct)
     {
         var apiKey = RequireApiKey();
-        var prompt = BuildExtractionPrompt("bộ ảnh (carousel) và mô tả kèm theo", existingTags);
+        var prompt = BuildExtractionPrompt("bộ ảnh (carousel) và mô tả kèm theo", existingTags, existingFolders);
         var parts = new List<object>();
 
         foreach (var path in imagePaths)
@@ -190,20 +193,31 @@ public sealed class GeminiService
         _ => "image/jpeg"
     };
 
-    private static string BuildExtractionPrompt(string sourceNoun, IReadOnlyList<string> existingTags)
+    private static string BuildExtractionPrompt(
+        string sourceNoun,
+        IReadOnlyList<string> existingTags,
+        IReadOnlyList<string> existingFolders)
     {
         var tagHint = existingTags.Count > 0
             ? $"\n- Tag sẵn có trong Vault: {string.Join(", ", existingTags)}. CHỈ tái sử dụng tag sẵn có khi THỰC SỰ cùng chủ đề; nếu khác chủ đề thì bắt buộc tạo 2–5 tag mới sát nội dung."
             : string.Empty;
 
+        var defaultFolders = new[] { "Tech-AI", "Design-UI", "Cooking", "Productivity", "Finance", "Health", "Career", "Lifestyle", "General" };
+        var mergedFolders = existingFolders
+            .Concat(defaultFolders)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var folderHint = string.Join(", ", mergedFolders);
+
         return $"""
             Hãy phân tích toàn bộ nội dung {sourceNoun}, sau đó chắt lọc CHỈ phần kiến thức thuần túy để lưu vào Obsidian.
             Quy tắc BẮT BUỘC:
-            - 100% tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8) cho `title`, `tldr`, `heading` và `items` (chỉ giữ nguyên tên riêng/thuật ngữ kỹ thuật tiếng Anh chuẩn và `tags` không dấu).
+            - 100% tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8) cho `title`, `tldr`, `heading` và `items` (chỉ giữ nguyên tên riêng/thuật ngữ kỹ thuật tiếng Anh chuẩn, `category` tiếng Anh và `tags` không dấu).
             - TUYỆT ĐỐI KHÔNG viết tiếng Việt không dấu.
             - KHÔNG nhắc tới nguồn, URL, reel_id, Instagram, tên tác giả/creator, CTA follow/like/share.
             - KHÔNG bịa thêm kiến thức ngoài nội dung gốc.
             - `title`: tiêu đề tiếng Việt có dấu ngắn gọn, rõ chủ đề.
+            - `category`: đúng 1 tên thư mục tiếng Anh ngắn gọn (PascalCase hoặc Hyphen, KHÔNG dấu, KHÔNG ký tự `/`). Ưu tiên chọn từ danh sách: {folderHint}. Chỉ tạo tên tiếng Anh mới nếu không thư mục nào khớp.
             - `tags`: 2–5 tag kebab-case chữ thường không dấu (vd: ui-design, productivity).{tagHint}
             - `tldr`: 1–2 câu tiếng Việt có dấu tóm tắt cốt lõi, đi thẳng vào trọng tâm.
             - `sections`: tổ chức nội dung thật gọn gàng, dễ quét mắt (1 đến 4 nhóm hợp lý):
@@ -218,6 +232,7 @@ public sealed class GeminiService
         properties = new
         {
             title = new { type = "STRING" },
+            category = new { type = "STRING" },
             tags = new { type = "ARRAY", items = new { type = "STRING" } },
             tldr = new { type = "STRING" },
             sections = new
@@ -235,7 +250,7 @@ public sealed class GeminiService
                 }
             }
         },
-        required = new[] { "title", "tags", "tldr", "sections" }
+        required = new[] { "title", "category", "tags", "tldr", "sections" }
     };
 
     private async Task<CandidateNote> GenerateCandidateNoteAsync(object body, string apiKey, CancellationToken ct)
@@ -246,6 +261,16 @@ public sealed class GeminiService
 
         var tags = NormalizeTags(extracted.Tags);
         var cleanTitle = string.IsNullOrWhiteSpace(extracted.Title) ? "Ghi chú kiến thức" : extracted.Title.Trim();
+        var rawCategory = (extracted.Category ?? "General").Trim().Replace("/", "-").Replace("\\", "-");
+        string cleanCategory;
+        try
+        {
+            cleanCategory = VaultSyncService.SanitizeFolderName(rawCategory);
+        }
+        catch
+        {
+            cleanCategory = "General";
+        }
         var cleanTldr = extracted.Tldr?.Trim() ?? string.Empty;
         var cleanSections = (extracted.Sections ?? [])
             .Select(sec => new KnowledgeSection(
@@ -256,7 +281,7 @@ public sealed class GeminiService
             .ToList();
 
         var markdown = BuildMarkdown(cleanTitle, tags, cleanTldr, cleanSections);
-        return new CandidateNote(cleanTitle, tags, cleanTldr, cleanSections, markdown);
+        return new CandidateNote(cleanTitle, cleanCategory, tags, cleanTldr, cleanSections, markdown);
     }
 
     public async Task<float[]> ComputeEmbeddingAsync(string text, CancellationToken ct)
