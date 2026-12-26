@@ -106,10 +106,40 @@ public sealed class VaultSyncService
             return [];
         }
 
-        return Directory.GetFiles(_notesDir, "*.md", SearchOption.TopDirectoryOnly)
-            .Where(p => !string.Equals(Path.GetFileName(p), IndexFilename, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+        return Directory.GetFiles(_notesDir, "*.md", SearchOption.AllDirectories)
+            .Where(p =>
+            {
+                var rel = Path.GetRelativePath(_notesDir, p);
+                if (string.Equals(rel, IndexFilename, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                // Ignore hidden directories/files (e.g. .obsidian, .trash)
+                return !parts.Any(seg => seg.StartsWith('.'));
+            })
+            .OrderBy(p => GetRelativeNoteName(p), StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    public List<string> GetExistingFolders()
+    {
+        if (!Directory.Exists(_notesDir))
+        {
+            return [];
+        }
+
+        return Directory.GetDirectories(_notesDir, "*", SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .Where(name => !string.IsNullOrWhiteSpace(name) && !name.StartsWith('.'))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private string GetRelativeNoteName(string fullPath)
+    {
+        return Path.GetRelativePath(_notesDir, fullPath).Replace('\\', '/');
     }
 
     public List<string> GetExistingTags(int maxTags = 50)
@@ -162,7 +192,7 @@ public sealed class VaultSyncService
     public async Task<int> SyncEmbeddingsAsync(Func<string, CancellationToken, Task<float[]>> embedAsync, CancellationToken ct)
     {
         var noteFiles = ListNoteFiles();
-        var currentNames = noteFiles.Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var currentNames = noteFiles.Select(GetRelativeNoteName).ToHashSet(StringComparer.Ordinal);
         var updatedCount = 0;
 
         var cachedHashes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -189,7 +219,7 @@ public sealed class VaultSyncService
 
         foreach (var filePath in noteFiles)
         {
-            var noteName = Path.GetFileName(filePath);
+            var noteName = GetRelativeNoteName(filePath);
             var content = await File.ReadAllTextAsync(filePath, Encoding.UTF8, ct);
             var contentHash = ComputeSha256(content);
 
@@ -267,16 +297,24 @@ public sealed class VaultSyncService
     public async Task<string> CreateNoteAsync(
         string title,
         string content,
+        string? folder,
         Func<string, CancellationToken, Task<float[]>>? embedAsync,
         CancellationToken ct)
     {
-        Directory.CreateDirectory(_notesDir);
+        var safeFolder = SanitizeFolderName(folder);
+        var targetDir = Path.GetFullPath(Path.Combine(_notesDir, safeFolder));
+        if (!IsPathInside(targetDir, _notesDir))
+        {
+            throw new ArgumentException("Thư mục phân loại không hợp lệ.");
+        }
+
+        Directory.CreateDirectory(targetDir);
         var stem = SanitizeFilename(title);
-        var candidatePath = Path.Combine(_notesDir, $"{stem}.md");
+        var candidatePath = Path.Combine(targetDir, $"{stem}.md");
         var counter = 2;
         while (File.Exists(candidatePath))
         {
-            candidatePath = Path.Combine(_notesDir, $"{stem} ({counter}).md");
+            candidatePath = Path.Combine(targetDir, $"{stem} ({counter}).md");
             counter++;
         }
 
@@ -284,14 +322,14 @@ public sealed class VaultSyncService
         await AtomicWriteTextAsync(candidatePath, normalized, ct);
         await UpdateKnowledgeIndexAsync(ct);
 
-        var fileName = Path.GetFileName(candidatePath);
+        var relName = GetRelativeNoteName(candidatePath);
         if (embedAsync is not null)
         {
             var embedding = await embedAsync(normalized, ct);
-            UpsertEmbeddingRow(fileName, ComputeSha256(normalized), embedding);
+            UpsertEmbeddingRow(relName, ComputeSha256(normalized), embedding);
         }
 
-        return fileName;
+        return relName;
     }
 
     public async Task<(string SavedNote, string BackupFile)> MergeNoteAsync(
@@ -314,7 +352,7 @@ public sealed class VaultSyncService
         await AtomicWriteTextAsync(targetPath, normalized, ct);
         await UpdateKnowledgeIndexAsync(ct);
 
-        var savedName = Path.GetFileName(targetPath);
+        var savedName = GetRelativeNoteName(targetPath);
         if (embedAsync is not null)
         {
             var embedding = await embedAsync(normalized, ct);
@@ -333,9 +371,13 @@ public sealed class VaultSyncService
         string autoBlock;
         if (noteFiles.Count > 0)
         {
-            var lines = new List<string>(noteFiles.Count);
+            var grouped = new SortedDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var note in noteFiles)
             {
+                var rel = GetRelativeNoteName(note);
+                var slashIdx = rel.IndexOf('/');
+                var groupName = slashIdx > 0 ? rel[..slashIdx] : "General";
+
                 var raw = await File.ReadAllTextAsync(note, Encoding.UTF8, ct);
                 var tags = ExtractFrontmatterTags(raw);
                 var stem = Path.GetFileNameWithoutExtension(note);
@@ -349,13 +391,25 @@ public sealed class VaultSyncService
                 {
                     entry = $"- {entry}";
                 }
-                lines.Add(entry);
+
+                if (!grouped.TryGetValue(groupName, out var list))
+                {
+                    list = [];
+                    grouped[groupName] = list;
+                }
+                list.Add(entry);
             }
-            autoBlock = string.Join("\n", lines);
+
+            var sections = new List<string>();
+            foreach (var (groupName, entries) in grouped)
+            {
+                sections.Add($"### {groupName}\n" + string.Join("\n", entries));
+            }
+            autoBlock = string.Join("\n\n", sections);
         }
         else
         {
-            autoBlock = "_Chưa có ghi chú nào. Hãy phân tích và xác nhận một video từ Chrome Side Panel để bắt đầu._";
+            autoBlock = "_Chưa có ghi chú nào. Hãy phân tích và xác nhận một nội dung từ Floating Mini-Popup để bắt đầu._";
         }
 
         var replacement = $"{IndexStartMarker}\n{autoBlock}\n{IndexEndMarker}";
@@ -470,19 +524,55 @@ public sealed class VaultSyncService
         {
             return null;
         }
-        if (!string.Equals(Path.GetFileName(noteName), noteName, StringComparison.Ordinal))
+
+        var normalized = noteName.Trim().Replace('\\', '/').TrimStart('/');
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is 0 or > 2)
         {
             return null;
         }
-        if (string.Equals(noteName, IndexFilename, StringComparison.OrdinalIgnoreCase))
+        if (parts.Any(p => p.StartsWith('.') || p.Contains(':')))
         {
             return null;
         }
 
-        var withExt = noteName.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? noteName : $"{noteName}.md";
-        var fullPath = Path.GetFullPath(Path.Combine(_notesDir, withExt));
-        var parentDir = Path.GetDirectoryName(fullPath);
-        return string.Equals(parentDir, _notesDir, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
+        var filePart = parts[^1];
+        if (string.Equals(filePart, IndexFilename, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        if (!filePart.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            parts[^1] = $"{filePart}.md";
+        }
+
+        var fullPath = Path.GetFullPath(Path.Combine([_notesDir, .. parts]));
+        return IsPathInside(fullPath, _notesDir) ? fullPath : null;
+    }
+
+    public static string SanitizeFolderName(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return "General";
+        }
+
+        var trimmed = folder.Trim();
+        if (trimmed.Contains("..", StringComparison.Ordinal) ||
+            trimmed.Contains('/') ||
+            trimmed.Contains('\\') ||
+            trimmed.Contains(':'))
+        {
+            throw new ArgumentException("Tên thư mục không được chứa đường dẫn hoặc ký tự '..'.");
+        }
+
+        var cleaned = InvalidFilenameChars.Replace(trimmed, " ");
+        cleaned = MultiSpaces.Replace(cleaned, " ").Trim().Trim('.');
+        if (string.IsNullOrEmpty(cleaned) || cleaned.Length > 60)
+        {
+            throw new ArgumentException("Tên thư mục không hợp lệ hoặc quá dài.");
+        }
+        return cleaned;
     }
 
     private static bool IsPathInside(string candidate, string root)
