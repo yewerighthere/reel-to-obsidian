@@ -1,50 +1,52 @@
 # 02 — Architecture & Codebase Map
 
 ## 1. System Architecture & Data Flow
-Mô hình **Localhost Service-Oriented Minimal API** (Backend ASP.NET Core `net8.0` + Chrome MV3 Side Panel Client), không dùng database server ngoài hay Vector DB nặng.
+Mô hình **Localhost Service-Oriented Minimal API** (Backend ASP.NET Core `net8.0` + Edge/Chrome MV3 Floating Mini-Popup Client), không dùng database server ngoài hay Vector DB nặng.
 
 ```mermaid
 flowchart LR
-    EXT["Chrome Side Panel (MV3)"] -->|"POST /analyze {url}"| API["ASP.NET Core net8.0 Minimal API (127.0.0.1:8765)"]
-    API --> MEDIA["MediaService (yt-dlp CLI + domain allowlist + scoped cookies)"]
-    MEDIA -->|"temp .mp4 (delete in finally)"| GEMINI["GeminiService (HttpClient REST API)"]
-    GEMINI -->|"Files API upload -> generateContent -> delete"| EXT_AI["Gemini API (3.5 Flash Lite + embedding-001)"]
-    API --> VAULT_SVC["VaultSyncService"]
+    EXT["Floating Mini-Popup (MV3 Shadow DOM, Alt+S)"] -->|"sendMessage"| BG["background.js (API Proxy + Badge)"]
+    BG -->|"POST/GET /queue, /pending, /confirm"| API["ASP.NET Core net8.0 Minimal API (127.0.0.1:8765)"]
+    API --> Q["AnalyzeQueueService (Channel<T> + BackgroundService)"]
+    Q --> MEDIA["MediaService & WebContentService (yt-dlp / IG Carousel / Web + Anti-SSRF)"]
+    MEDIA -->|"temp media (delete in finally) / clean text"| GEMINI["GeminiService (3.5 Flash Lite + embedding-001)"]
+    Q --> VAULT_SVC["VaultSyncService"]
     VAULT_SVC <-->|"SHA-256 + embeddings + pending_jobs"| DB["SQLite (backend/data/cache.db)"]
     VAULT_SVC -->|"Backup trước MERGE"| BAK["backend/data/.backup/"]
     VAULT_SVC <-->|"Read / Atomic Write / Auto-Index"| VAULT["<VAULT_PATH>/Knowledge/*.md"]
-    EXT -->|"GET /pending & POST /confirm"| API
 ```
 
 ## 2. Annotated Directory Tree
 
 ```text
 reel-to-obsidian/
-├── .gitignore                          # Chặn secret, cookies, data, bin/obj
+├── .gitignore                          # Chặn secret, *cookies.txt, data/*, bin/obj
 ├── AGENTS.md                           # Workspace rules cho Antigravity
 ├── README.md                           # Hướng dẫn cài đặt, cấu hình & chạy
 ├── documents/                          # Context Hub (/docs)
 ├── backend/                            # ASP.NET Core .NET 8 LTS (net8.0) Minimal API
 │   ├── ReelToObsidian.Backend.csproj   # net8.0 + Microsoft.Data.Sqlite
-│   ├── Program.cs                      # DI, strict CORS, optional X-Local-Token, 4 endpoints
+│   ├── Program.cs                      # DI, strict CORS, optional X-Local-Token, Endpoints
 │   ├── appsettings.json                # Config mặc định (placeholder, không chứa secret)
 │   ├── appsettings.Development.example.json
+│   ├── Properties/
+│   │   └── launchSettings.json         # Profile Development tại http://127.0.0.1:8765
 │   ├── Models/
-│   │   └── Contracts.cs                # DTOs (snake_case), AppOptions, domain records
+│   │   └── Contracts.cs                # DTOs (snake_case), AppOptions, Queue & domain records
 │   ├── Services/
-│   │   ├── MediaService.cs             # Allowlist URL, anti-SSRF, yt-dlp CLI, scoped cookies
-│   │   ├── GeminiService.cs            # REST upload/generate/embed/dedup/delete
-│   │   └── VaultSyncService.cs         # SQLite cache, cosine top-3, backup, index sync
+│   │   ├── MediaService.cs             # Anti-SSRF, phân loại nguồn, yt-dlp CLI, scoped cookies
+│   │   ├── WebContentService.cs        # Bài viết Web & IG Carousel (anti-SSRF trên mọi redirect)
+│   │   ├── GeminiService.cs            # REST video/ảnh/text, Smart Tags, Auto Wikilinks, retry
+│   │   ├── AnalyzeQueueService.cs      # Background Queue (Channel<T> + BackgroundService)
+│   │   └── VaultSyncService.cs         # SQLite cache, cosine top-3, tag scan, backup, index sync
 │   └── data/                           # Dữ liệu kỹ thuật (gitignored)
 │       ├── .gitkeep
 │       ├── cache.db                    # Tự sinh khi chạy server
 │       └── .backup/                    # Bản gốc trước mỗi lần MERGE
-└── extension/                          # Chrome Side Panel Extension (MV3)
-    ├── manifest.json                   # MV3 permissions: sidePanel, activeTab, tabs
-    ├── background.js                   # openPanelOnActionClick = true
-    ├── sidepanel.html                  # UI Side Panel
-    ├── sidepanel.js                    # Safe DOM rendering + fetch 127.0.0.1:8765
-    └── styles.css                      # Styling compact cho Side Panel
+└── extension/                          # Edge / Chrome Floating Mini-Popup Extension (MV3)
+    ├── manifest.json                   # MV3 permissions: activeTab, tabs, scripting + Alt+S
+    ├── background.js                   # Inject overlay, API proxy localhost:8765, badge đếm pending
+    └── content.js                      # Shadow DOM UI, auto-fill URL + SPA watcher, Stepper, Diff View
 ```
 
 ### Obsidian Vault (ngoài repo)
@@ -59,10 +61,9 @@ reel-to-obsidian/
 | Tác vụ | Lệnh (PowerShell) |
 | :--- | :--- |
 | Kiểm tra SDK đã cài | `dotnet --list-sdks` |
-| Cài `yt-dlp` & `ffmpeg` *(nếu chưa có)* | `winget install yt-dlp.yt-dlp; winget install Gyan.FFmpeg` |
-| Set API key an toàn | `cd backend; dotnet user-secrets set "Gemini:ApiKey" "<KEY>"` |
-| Khóa CORS theo Extension ID | `cd backend; dotnet user-secrets set "Cors:AllowedExtensionId" "<EXTENSION_ID>"` |
-| Restore & Build | `cd backend; dotnet restore; dotnet build` |
-| Chạy Backend | `cd backend; dotnet run --urls http://127.0.0.1:8765` |
-| Load Extension | `chrome://extensions/` → Developer mode → Load unpacked → `extension/` |
-| Verify Extension JSON/JS | `Get-Content extension\manifest.json -Raw \| ConvertFrom-Json \| Out-Null; node --check extension\background.js; node --check extension\sidepanel.js` |
+| Cài `yt-dlp` & `ffmpeg` | `winget install yt-dlp.yt-dlp; winget install Gyan.FFmpeg` |
+| Cấu hình secret & CORS | `cd backend; dotnet user-secrets set "Gemini:ApiKey" "<KEY>"; dotnet user-secrets set "Cors:AllowedExtensionId" "<EXTENSION_ID>"` |
+| Build Backend | `cd backend; dotnet build` |
+| Chạy Backend | `cd backend; dotnet run` |
+| Load Extension (Edge / Chrome) | `edge://extensions/` → Developer mode → Load unpacked → `extension/` |
+| Verify Extension JSON/JS | `Get-Content extension\manifest.json -Raw \| ConvertFrom-Json \| Out-Null; node --check extension\background.js; node --check extension\content.js` |

@@ -8,8 +8,8 @@
 
 ## 2. Tech Stack & Architecture Boundaries
 - Backend cố định là **ASP.NET Core `.NET 8 LTS` (`net8.0`) Minimal API** + `Microsoft.Data.Sqlite` + `HttpClient` (Gemini REST API). Không tự ý nâng lên `.NET 10` hoặc thêm framework/Vector DB nặng nếu chưa được duyệt.
-- Giữ đúng API contract `snake_case` tại `http://127.0.0.1:8765` khớp với Chrome Side Panel Extension (MV3).
-- Tuân thủ tách lớp rõ ràng: `Program.cs` (DI/CORS/Endpoints) → `Models/Contracts.cs` (DTOs/Options) → `Services/` (`MediaService`, `GeminiService`, `VaultSyncService`).
+- Giữ đúng API contract `snake_case` tại `http://127.0.0.1:8765` khớp với Edge/Chrome Floating Mini-Popup Extension (MV3).
+- Tuân thủ tách lớp rõ ràng: `Program.cs` (DI/CORS/Endpoints) → `Models/Contracts.cs` (DTOs/Options) → `Services/` (`MediaService`, `WebContentService`, `GeminiService`, `AnalyzeQueueService`, `VaultSyncService`).
 
 ## 3. Git Workflow & Branching Discipline
 - **Commit chuyên nghiệp theo từng module**: Tách commit nhỏ, rõ phạm vi, dùng Conventional Commits (ví dụ: `chore(repo): ...`, `docs(context): ...`, `feat(backend): ...`, `feat(extension): ...`, `chore(rules): ...`). Không gom toàn bộ thay đổi không liên quan vào một commit duy nhất.

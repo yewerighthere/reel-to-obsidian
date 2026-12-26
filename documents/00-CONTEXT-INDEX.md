@@ -4,8 +4,8 @@
 
 ## Project Overview
 - **Mục tiêu**: Chắt lọc **kiến thức thuần túy tiếng Việt** từ video ngắn (Instagram Reels / Shorts / TikTok) và đồng bộ sạch vào Obsidian Vault riêng.
-- **Đối tượng dùng**: Cá nhân (single-user localhost tool), điều khiển trực tiếp từ **Chrome Side Panel (MV3)**.
-- **Luồng chính**: Lấy URL video → `yt-dlp` tải tạm → Gemini multimodal trích xuất tiếng Việt → so khớp Top 3 bằng SQLite embedding cache → Gemini đề xuất `CREATE` / `MERGE` / `SKIP` → user duyệt/override trên Side Panel → ghi Vault (backup gốc trước khi `MERGE`).
+- **Đối tượng dùng**: Cá nhân (single-user localhost tool), điều khiển trực tiếp từ **Edge / Chrome Floating Mini-Popup (MV3)** (phím tắt `Alt+S`).
+- **Luồng chính**: Tự điền URL đang xem (Reels, IG Carousel, Shorts, TikTok, bài viết Web) → đẩy vào hàng đợi nền (`POST /queue`) → tải tạm / bóc text → Gemini trích xuất tiếng Việt có dấu (tái sử dụng tag Vault) → so khớp Top 3 bằng SQLite embedding cache → đề xuất `CREATE` / `MERGE` / `SKIP` + `[[Wikilinks]]` → duyệt/override/xem Diff trên hộp nổi → ghi Vault (backup gốc trước khi `MERGE`).
 - **Tách biệt dữ liệu**: Sử dụng Obsidian Vault riêng (`<VAULT_PATH>`, ví dụ `<USER_HOME>\Documents\KnowledgeVault`), tách biệt hoàn toàn với các Vault cá nhân khác; dữ liệu kỹ thuật (`cache.db`, `.backup/`) nằm trong `backend/data/`.
 
 ## Tech Stack Matrix

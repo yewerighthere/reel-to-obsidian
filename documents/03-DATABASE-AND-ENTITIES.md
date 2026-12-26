@@ -30,13 +30,15 @@ erDiagram
 
 ## 3. Domain DTOs & Pure Markdown Format
 
-### Planned DTOs (`backend/Models/Contracts.cs`)
+### Implemented DTOs (`backend/Models/Contracts.cs`)
 - `AnalyzeRequest`: `{ url: string }`
 - `ConfirmRequest`: `{ job_id: string, action: "CREATE" | "MERGE" | "SKIP", title?: string, content?: string, target_note?: string }`
+- `SourceKind`: `Video` | `InstagramPost` | `WebArticle`
+- `QueueJobSnapshot`: `{ queue_id, source_kind, stage, message, job_id?, error_detail?, created_at, updated_at }`
 - `ExtractedKnowledge`: `{ title, tags[], tldr, sections: [{ heading, items[] }] }`
 - `DedupDecision`: `{ suggested_action, target_note?, reason, final_title, final_tags[], merged_markdown? }`
 - `SimilarityMatch`: `{ note_name, title, score }`
-- `PendingJobPayload`: `{ job_id, suggested_action, target_note?, reason, title, tags[], content, candidate_title, candidate_content, matches[], created_at }`
+- `PendingJobPayload`: `{ job_id, suggested_action, target_note?, reason, title, tags[], content, candidate_title, candidate_content, matches[], created_at, original_content? }`
 
 ### Enum / Action Lifecycle
 - `suggested_action` / `action`:
@@ -62,6 +64,9 @@ tags:
 ### Nhóm chủ đề (nếu có nhiều nhóm)
 - **Tên mục / Bước 1**: Mô tả ngắn gọn, rõ ràng.
 - **Tên mục / Bước 2**: Mô tả ngắn gọn, rõ ràng.
+
+## Liên quan
+- [[Ghi chú liên quan nếu độ tương đồng >= 0.75]]
 ```
 
 ### Quy tắc toàn vẹn dữ liệu
