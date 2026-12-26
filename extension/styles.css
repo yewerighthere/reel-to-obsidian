@@ -309,6 +309,80 @@ h2 {
   color: var(--err-text);
 }
 
+.progress-card {
+  gap: 6px;
+}
+
+.progress-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  transition: color 0.15s ease;
+}
+
+.step-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: #e5e7eb;
+  color: #6b7280;
+}
+
+.step-item.step-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.step-item.step-active .step-dot {
+  background: var(--info-bg);
+  color: var(--primary);
+  border: 2px solid var(--primary);
+  border-top-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+
+.step-item.step-done {
+  color: var(--ok-text);
+}
+
+.step-item.step-done .step-dot {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.step-item.step-error {
+  color: var(--err-text);
+  font-weight: 600;
+}
+
+.step-item.step-error .step-dot {
+  background: var(--err-bg);
+  color: var(--err-text);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .hidden {
   display: none !important;
 }

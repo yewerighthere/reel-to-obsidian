@@ -33,7 +33,7 @@ erDiagram
 ### Planned DTOs (`backend/Models/Contracts.cs`)
 - `AnalyzeRequest`: `{ url: string }`
 - `ConfirmRequest`: `{ job_id: string, action: "CREATE" | "MERGE" | "SKIP", title?: string, content?: string, target_note?: string }`
-- `ExtractedKnowledge`: `{ title, tags[], tldr, key_points[] }`
+- `ExtractedKnowledge`: `{ title, tags[], tldr, sections: [{ heading, items[] }] }`
 - `DedupDecision`: `{ suggested_action, target_note?, reason, final_title, final_tags[], merged_markdown? }`
 - `SimilarityMatch`: `{ note_name, title, score }`
 - `PendingJobPayload`: `{ job_id, suggested_action, target_note?, reason, title, tags[], content, candidate_title, candidate_content, matches[], created_at }`
@@ -52,14 +52,16 @@ tags:
   - tag-hai
 ---
 
-# Tiêu đề kiến thức chuẩn hóa
+# Tiêu đề kiến thức tiếng Việt có dấu
 
-## TL;DR
-Tóm tắt 1–2 câu súc tích.
+> [!summary] TL;DR
+> Tóm tắt 1–2 câu tiếng Việt có dấu súc tích.
 
 ## Điểm chính / Các bước
-- Ý chính hoặc bước thực hiện cụ thể 1
-- Ý chính hoặc bước thực hiện cụ thể 2
+
+### Nhóm chủ đề (nếu có nhiều nhóm)
+- **Tên mục / Bước 1**: Mô tả ngắn gọn, rõ ràng.
+- **Tên mục / Bước 2**: Mô tả ngắn gọn, rõ ràng.
 ```
 
 ### Quy tắc toàn vẹn dữ liệu
