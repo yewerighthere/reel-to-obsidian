@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reel to Obsidian</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Reel to Obsidian</h1>
+        <p class="subtitle">Chắt lọc kiến thức thuần túy → KnowledgeVault</p>
+      </div>
+      <span id="healthBadge" class="badge badge-muted">Đang kiểm tra...</span>
+    </header>
+
+    <section id="healthMeta" class="meta-bar hidden"></section>
+
+    <section class="card">
+      <label class="label" for="urlInput">URL video cần phân tích</label>
+      <div class="row">
+        <input
+          id="urlInput"
+          type="url"
+          class="input"
+          placeholder="https://www.instagram.com/reel/..."
+          autocomplete="off"
+        />
+        <button id="grabTabBtn" class="btn btn-secondary" type="button" title="Lấy URL từ tab đang mở">
+          Tab
+        </button>
+      </div>
+      <button id="analyzeBtn" class="btn btn-primary full-width" type="button">
+        Phân tích video
+      </button>
+    </section>
+
+    <div id="statusBox" class="status-box hidden" role="status"></div>
+
+    <section class="section-header">
+      <h2>Chờ duyệt (<span id="pendingCount">0</span>)</h2>
+      <button id="refreshBtn" class="btn btn-ghost" type="button">Làm mới</button>
+    </section>
+
+    <section id="pendingList" class="pending-list"></section>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

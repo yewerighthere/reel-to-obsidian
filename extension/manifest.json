@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Reel to Obsidian",
+  "version": "0.1.0",
+  "description": "Phân tích video ngắn thành ghi chú kiến thức tiếng Việt thuần túy và đồng bộ vào Obsidian KnowledgeVault.",
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://localhost:8765/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Mở Reel to Obsidian"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}
