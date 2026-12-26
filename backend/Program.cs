@@ -117,14 +117,16 @@ static async Task<PendingJobPayload> RunAnalyzePipelineAsync(
         }
     }
 
+    var existingTags = vault.GetExistingTags();
+
     // 1. Download temp video and guarantee local deletion in finally (using block).
     await NotifyAsync("download", "Đang tải video tạm (yt-dlp)...");
     CandidateNote candidate;
     using (var videoSession = await media.DownloadTempVideoAsync(validatedUri, ct))
     {
-        // 2. Upload & extract pure Vietnamese knowledge via Gemini.
+        // 2. Upload & extract pure Vietnamese knowledge via Gemini (reusing Vault tags).
         await NotifyAsync("extract", "Đang upload & trích xuất kiến thức bằng Gemini...");
-        candidate = await gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, ct);
+        candidate = await gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, existingTags, ct);
     }
 
     // 3. Sync Vault embeddings incrementally & find Top-K similar notes.
@@ -135,7 +137,16 @@ static async Task<PendingJobPayload> RunAnalyzePipelineAsync(
 
     // 4. Ask Gemini to recommend CREATE / MERGE / SKIP (+ merged markdown when MERGE).
     await NotifyAsync("dedup", "Đang đánh giá trùng lặp (CREATE / MERGE / SKIP)...");
-    var decision = await gemini.DecideDedupActionAsync(candidate, topMatches, ct);
+    var decision = await gemini.DecideDedupActionAsync(candidate, topMatches, existingTags, ct);
+
+    var candidateWithLinks = GeminiService.AppendRelatedWikilinks(candidate.Markdown, topMatches, null);
+    var finalContent = decision.SuggestedAction == "MERGE"
+        ? GeminiService.AppendRelatedWikilinks(decision.Content, topMatches, decision.TargetNote)
+        : candidateWithLinks;
+
+    var originalContent = !string.IsNullOrWhiteSpace(decision.TargetNote)
+        ? topMatches.FirstOrDefault(m => string.Equals(m.NoteName, decision.TargetNote, StringComparison.OrdinalIgnoreCase))?.Content
+        : topMatches.FirstOrDefault()?.Content;
 
     // 5. Persist pure knowledge preview only (NO source URL or reel_id).
     var jobId = Guid.NewGuid().ToString();
@@ -146,11 +157,12 @@ static async Task<PendingJobPayload> RunAnalyzePipelineAsync(
         Reason: decision.Reason,
         Title: decision.FinalTitle,
         Tags: decision.FinalTags,
-        Content: decision.Content,
+        Content: finalContent,
         CandidateTitle: candidate.Title,
-        CandidateContent: candidate.Markdown,
+        CandidateContent: candidateWithLinks,
         Matches: topMatches.Select(m => new SimilarityMatchDto(m.NoteName, m.Title, m.Score)).ToList(),
-        CreatedAt: DateTimeOffset.UtcNow.ToString("O")
+        CreatedAt: DateTimeOffset.UtcNow.ToString("O"),
+        OriginalContent: originalContent
     );
 
     vault.SavePendingJob(payload);
