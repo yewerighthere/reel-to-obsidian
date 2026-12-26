@@ -13,7 +13,7 @@
 | Layer | Technology & Version | Root Path |
 | :--- | :--- | :--- |
 | **Backend (đã chốt)** | **ASP.NET Core Minimal API — `.NET 8 LTS` (`net8.0`)** *(thay thế bản Python nháp hiện còn trên đĩa)* | `backend/` |
-| **Frontend / Client** | Chrome Extension **Manifest V3** (Vanilla HTML / CSS / JS, Side Panel) | `extension/` |
+| **Frontend / Client** | Edge / Chrome Extension **Manifest V3** (Floating Mini-Popup Shadow DOM, `Alt+S`, Badge, Diff View) | `extension/` |
 | **Video Ingestion** | `yt-dlp` CLI + `ffmpeg` + `cookies.txt` riêng *(chưa cài trên `PATH`)* | Local host |
 | **AI Multimodal & Embedding** | Gemini REST API via `HttpClient` (`gemini-3.5-flash-lite`, `gemini-embedding-001` 768 dim) | External API |
 | **Vector Cache & State** | SQLite (`Microsoft.Data.Sqlite`) + Cosine Similarity in-memory | `backend/data/cache.db` |

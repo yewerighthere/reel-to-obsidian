@@ -1,14 +1,14 @@
 # reel-to-obsidian
 
-Chắt lọc **kiến thức thuần túy tiếng Việt** từ video ngắn (Instagram Reels / YouTube Shorts / TikTok) bằng **ASP.NET Core `.NET 8 LTS`**, `yt-dlp`, và **Gemini REST API**, kiểm tra trùng lặp bằng SQLite embedding cache, xem trước/duyệt trên **Chrome Side Panel (MV3)**, và đồng bộ sạch vào Obsidian Vault riêng.
+Hộp nổi 1-click (**Floating Mini-Popup MV3**) chắt lọc **kiến thức thuần túy tiếng Việt có dấu** từ **Instagram Reels, Instagram Carousel (`/p/`), YouTube Shorts, TikTok và Bài viết Web** bằng **ASP.NET Core `.NET 8 LTS`**, `yt-dlp`, và **Gemini REST API**, kiểm tra trùng lặp bằng SQLite embedding cache, tự động gợi ý `[[Wikilinks]]`, xem **Diff Trước/Sau** khi `MERGE`, và đồng bộ sạch vào Obsidian Vault riêng.
 
 > **Nguyên tắc dữ liệu & bảo mật**:
 > - Vault riêng (`<VAULT_PATH>`, mặc định `<USER_HOME>\Documents\KnowledgeVault`), tách biệt hoàn toàn với các Vault cá nhân khác.
-> - Note lưu phẳng trong `Knowledge/` kèm YAML `tags` và tự động cập nhật `Knowledge Index.md`.
+> - Note lưu phẳng trong `Knowledge/` kèm YAML `tags` chuẩn hóa, callout `> [!summary] TL;DR`, `## Điểm chính / Các bước`, `## Liên quan` (`[[Wikilinks]]`) và tự động cập nhật `Knowledge Index.md`.
 > - **Pure knowledge only**: không lưu `reel_id`, URL nguồn hay metadata mạng xã hội.
 > - Dữ liệu kỹ thuật (`cache.db`, `.backup/`) nằm trong `backend/data/`, **không** đặt trong Vault.
-> - Video tải tạm và file upload trên Gemini luôn được xóa ngay trong `finally`.
-> - Bind loopback (`127.0.0.1:8765`), khóa CORS theo `chrome-extension://<EXTENSION_ID>`, chặn SSRF & chỉ gửi `cookies.txt` cho domain `instagram.com`.
+> - Video/ảnh tải tạm và file upload trên Gemini luôn được xóa ngay trong `finally`.
+> - Bind loopback (`127.0.0.1:8765`), khóa CORS theo `chrome-extension://<EXTENSION_ID>`, chống SSRF (cả trên redirect), chỉ gửi `cookies.txt` cho domain `instagram.com`.
 
 ## Cấu trúc dự án
 
@@ -18,21 +18,22 @@ reel-to-obsidian/
 ├── documents/                          # Context Hub (/docs)
 ├── backend/                            # ASP.NET Core .NET 8 LTS (net8.0) Minimal API
 │   ├── ReelToObsidian.Backend.csproj
-│   ├── Program.cs
+│   ├── Program.cs                      # DI, strict CORS, Endpoints (/health, /queue, /pending, /analyze, /confirm)
 │   ├── appsettings.json
 │   ├── appsettings.Development.example.json
+│   ├── Properties/launchSettings.json
 │   ├── Models/Contracts.cs
 │   ├── Services/
-│   │   ├── MediaService.cs             # Validate allowlist, anti-SSRF, yt-dlp, scoped cookies
-│   │   ├── GeminiService.cs            # Gemini REST Files API, generateContent, embedContent
+│   │   ├── MediaService.cs             # Anti-SSRF, phân loại nguồn, yt-dlp, scoped cookies
+│   │   ├── WebContentService.cs        # Bài viết Web & Instagram Carousel (anti-SSRF redirect)
+│   │   ├── GeminiService.cs            # Gemini REST (video/ảnh/text), Smart Tags, Auto Wikilinks
+│   │   ├── AnalyzeQueueService.cs      # Background Queue (Channel<T> + BackgroundService)
 │   │   └── VaultSyncService.cs         # SQLite cache, cosine top-3, backup, index sync
 │   └── data/                           # Chứa cache.db & .backup/ (gitignored)
-└── extension/                          # Chrome Side Panel Extension (MV3)
-    ├── manifest.json
-    ├── background.js
-    ├── sidepanel.html
-    ├── sidepanel.js
-    └── styles.css
+└── extension/                          # Edge / Chrome Floating Mini-Popup (MV3)
+    ├── manifest.json                   # MV3 + phím tắt Alt+S
+    ├── background.js                   # Inject overlay, API proxy, badge đếm chờ duyệt
+    └── content.js                      # Shadow DOM floating UI, auto-fill URL, Stepper, Diff View
 ```
 
 ## 1. Yêu cầu môi trường
@@ -54,49 +55,40 @@ Khuyến nghị dùng `dotnet user-secrets` trong thư mục `backend/`:
 cd backend
 dotnet user-secrets set "Gemini:ApiKey" "<YOUR_GEMINI_API_KEY>"
 dotnet user-secrets set "Vault:Path" "<USER_HOME>\Documents\KnowledgeVault"
-dotnet user-secrets set "Cors:AllowedExtensionId" "<CHROME_EXTENSION_ID>"
+dotnet user-secrets set "Cors:AllowedExtensionId" "<EXTENSION_ID>"
 ```
-
-Hoặc copy file mẫu:
-
-```powershell
-Copy-Item backend\appsettings.Development.example.json backend\appsettings.Development.json
-```
-
-> `appsettings.Development.json` và `cookies.txt` đã có trong `.gitignore`, **không** bao giờ commit lên Git.
-> Tùy chọn bảo mật nâng cao: đặt thêm `Security:LocalToken` nếu muốn yêu cầu header `X-Local-Token`.
 
 ## 3. Xuất `cookies.txt` cho Instagram
 
-1. Cài extension xuất cookie định dạng Netscape trên Chrome (ví dụ: *Get cookies.txt LOCALLY*).
+1. Cài extension xuất cookie định dạng Netscape trên Edge/Chrome (ví dụ: *Get cookies.txt LOCALLY*).
 2. Đăng nhập `instagram.com` (khuyên dùng tài khoản phụ).
-3. Xuất cookie riêng của domain `instagram.com` vào `backend\cookies.txt`.
-4. Backend **chỉ** truyền `--cookies` cho `yt-dlp` khi URL thuộc `instagram.com` / `*.instagram.com`.
+3. Xuất cookie riêng của domain `instagram.com` vào `backend\cookies.txt` (hoặc cấu hình tên file qua `dotnet user-secrets set "Media:CookiesPath" "<ten_file>"`).
+4. Backend **chỉ** gửi cookie cho `instagram.com` / `*.instagram.com` (file `*cookies.txt` đã nằm trong `.gitignore`).
 
 ## 4. Chạy Backend (`.NET 8 LTS`)
 
 ```powershell
 cd backend
-dotnet restore
-dotnet build
-dotnet run --urls http://127.0.0.1:8765
+dotnet run
 ```
 
 Kiểm tra nhanh tại `http://127.0.0.1:8765/health`.
 
 ## 5. Cài Extension (MV3) trên Edge / Chrome
 
-1. Mở **Microsoft Edge** → truy cập `edge://extensions/` *(hoặc Chrome → `chrome://extensions/`)*.
-2. Bật **Developer mode**.
-3. Bấm **Load unpacked** → chọn thư mục `extension/`.
-4. Copy **Extension ID** hiện trên thẻ extension và cấu hình vào `Cors:AllowedExtensionId` ở bước 2, rồi khởi động lại backend.
-5. Ghim icon **Reel to Obsidian** lên thanh công cụ và bấm để mở Side Panel.
+1. Mở **Microsoft Edge** → `edge://extensions/` *(hoặc Chrome → `chrome://extensions/`)*.
+2. Bật **Developer mode** → bấm **Load unpacked** → chọn thư mục `extension/`.
+3. Copy **Extension ID** cấu hình vào `Cors:AllowedExtensionId` ở bước 2 rồi khởi động lại backend.
+4. Mở bất kỳ trang Instagram Reel / Carousel / YouTube Short / TikTok / bài viết Web → bấm icon **Reel to Obsidian** hoặc nhấn phím tắt **`Alt+S`** để mở hộp nổi (tự điền sẵn URL đang xem).
 
 ## API Contract
 
 | Endpoint | Mô tả |
 | :--- | :--- |
 | `GET /health` | Trạng thái server, Gemini API key, Vault, `cookies.txt`, `yt-dlp`, số note đã index và job chờ duyệt. |
-| `GET /pending` | Danh sách bản nháp kiến thức thuần túy đang chờ xác nhận. |
-| `POST /analyze` | Body `{ "url": "..." }` → validate allowlist/SSRF, tải tạm, trích xuất tiếng Việt, so khớp Top 3, đề xuất `CREATE` / `MERGE` / `SKIP`. |
+| `POST /queue` | Body `{ "url": "..." }` → validate anti-SSRF, đẩy vào hàng đợi nền (`202 Accepted`), trả `queue_id`. |
+| `GET /queue` | Trạng thái real-time các job trong hàng đợi nền (`queued` → `download` → `extract` → `embed` → `dedup` → `done`/`error`). |
+| `GET /pending` | Danh sách bản nháp kiến thức thuần túy đang chờ duyệt (kèm `original_content` cho Diff View). |
+| `POST /analyze` | Xử lý đồng bộ 1 URL (video / IG carousel / bài viết web) và trả `PendingJobPayload`. |
+| `POST /analyze/stream` | Xử lý 1 URL với SSE (`text/event-stream`) phát tiến trình từng giai đoạn. |
 | `POST /confirm` | Body `{ "job_id", "action", "title?", "content?", "target_note?" }` → ghi Vault (backup gốc vào `backend/data/.backup/` trước khi `MERGE`) và cập nhật `Knowledge Index.md`. |
