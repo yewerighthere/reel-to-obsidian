@@ -15,7 +15,7 @@
 | **Backend (đã chốt)** | **ASP.NET Core Minimal API — `.NET 8 LTS` (`net8.0`)** *(thay thế bản Python nháp hiện còn trên đĩa)* | `backend/` |
 | **Frontend / Client** | Chrome Extension **Manifest V3** (Vanilla HTML / CSS / JS, Side Panel) | `extension/` |
 | **Video Ingestion** | `yt-dlp` CLI + `ffmpeg` + `cookies.txt` riêng *(chưa cài trên `PATH`)* | Local host |
-| **AI Multimodal & Embedding** | Gemini REST API via `HttpClient` (`gemini-2.5-flash`, `gemini-embedding-001` 768 dim) | External API |
+| **AI Multimodal & Embedding** | Gemini REST API via `HttpClient` (`gemini-3.5-flash-lite`, `gemini-embedding-001` 768 dim) | External API |
 | **Vector Cache & State** | SQLite (`Microsoft.Data.Sqlite`) + Cosine Similarity in-memory | `backend/data/cache.db` |
 | **Backup Storage** | Local filesystem (copy bản gốc trước khi `MERGE`) | `backend/data/.backup/` |
 | **Obsidian Vault** | Markdown phẳng + YAML `tags` + `Knowledge Index.md` | `<VAULT_PATH>/Knowledge` |

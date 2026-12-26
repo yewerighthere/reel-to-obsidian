@@ -74,6 +74,7 @@ public sealed class GeminiService
             const string prompt = """
                 Hãy xem và nghe toàn bộ video này, sau đó chắt lọc CHỈ phần kiến thức thuần túy bằng tiếng Việt súc tích, dễ áp dụng lại trong Obsidian.
                 Quy tắc bắt buộc:
+                - Viết tiếng Việt CÓ DẤU đầy đủ, tự nhiên (UTF-8).
                 - KHÔNG nhắc tới nguồn video, URL, reel_id, Instagram, tên creator, CTA follow/like/share.
                 - KHÔNG bịa thêm kiến thức ngoài nội dung video.
                 - `title`: ngắn gọn, chuẩn hóa, rõ chủ đề.
@@ -222,7 +223,7 @@ public sealed class GeminiService
             - Chỉ giữ kiến thức thuần túy (KHÔNG thêm URL nguồn, reel_id hay metadata mạng xã hội).
             - Nếu chọn `MERGE`, `target_note` PHẢI đúng tên file trong danh sách ứng viên, và `merged_markdown` phải giữ đúng định dạng: frontmatter YAML chỉ gồm `tags:` -> `# Tiêu đề` -> `## TL;DR` -> `## Điểm chính / Các bước`.
             - Nếu chọn `SKIP`, `target_note` PHẢI đúng tên file ứng viên bị trùng.
-            - Phản hồi hoàn toàn bằng tiếng Việt súc tích.
+            - Phản hồi hoàn toàn bằng tiếng Việt CÓ DẤU đầy đủ, súc tích (UTF-8).
 
             ## KIẾN THỨC MỚI
             {candidate.Markdown}

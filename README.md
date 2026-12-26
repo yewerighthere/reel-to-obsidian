@@ -84,9 +84,9 @@ dotnet run --urls http://127.0.0.1:8765
 
 Kiểm tra nhanh tại `http://127.0.0.1:8765/health`.
 
-## 5. Cài Chrome Side Panel Extension (MV3)
+## 5. Cài Extension (MV3) trên Edge / Chrome
 
-1. Mở Chrome → truy cập `chrome://extensions/`.
+1. Mở **Microsoft Edge** → truy cập `edge://extensions/` *(hoặc Chrome → `chrome://extensions/`)*.
 2. Bật **Developer mode**.
 3. Bấm **Load unpacked** → chọn thư mục `extension/`.
 4. Copy **Extension ID** hiện trên thẻ extension và cấu hình vào `Cors:AllowedExtensionId` ở bước 2, rồi khởi động lại backend.

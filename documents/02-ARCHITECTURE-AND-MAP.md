@@ -8,7 +8,7 @@ flowchart LR
     EXT["Chrome Side Panel (MV3)"] -->|"POST /analyze {url}"| API["ASP.NET Core net8.0 Minimal API (127.0.0.1:8765)"]
     API --> MEDIA["MediaService (yt-dlp CLI + domain allowlist + scoped cookies)"]
     MEDIA -->|"temp .mp4 (delete in finally)"| GEMINI["GeminiService (HttpClient REST API)"]
-    GEMINI -->|"Files API upload -> generateContent -> delete"| EXT_AI["Gemini API (2.5 Flash + embedding-001)"]
+    GEMINI -->|"Files API upload -> generateContent -> delete"| EXT_AI["Gemini API (3.5 Flash Lite + embedding-001)"]
     API --> VAULT_SVC["VaultSyncService"]
     VAULT_SVC <-->|"SHA-256 + embeddings + pending_jobs"| DB["SQLite (backend/data/cache.db)"]
     VAULT_SVC -->|"Backup trước MERGE"| BAK["backend/data/.backup/"]

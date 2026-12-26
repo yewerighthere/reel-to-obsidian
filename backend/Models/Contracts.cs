@@ -15,7 +15,7 @@ public sealed class AppOptions
 public sealed class GeminiOptions
 {
     public string ApiKey { get; set; } = string.Empty;
-    public string VideoModel { get; set; } = "gemini-2.5-flash";
+    public string VideoModel { get; set; } = "gemini-3.5-flash-lite";
     public string EmbedModel { get; set; } = "gemini-embedding-001";
     public int EmbedDimension { get; set; } = 768;
 }
