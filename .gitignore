@@ -5,6 +5,7 @@ backend/appsettings.Development.json
 backend/appsettings.Local.json
 backend/cookies.txt
 *.cookies.txt
+*_cookies.txt
 
 # Local technical data (SQLite cache & backups)
 backend/data/*
