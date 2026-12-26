@@ -603,6 +603,44 @@
     titleWrap.appendChild(titleInput);
     card.appendChild(titleWrap);
 
+    const folderWrap = document.createElement("div");
+    folderWrap.className = "field-group";
+    const folderLbl = document.createElement("label");
+    folderLbl.className = "label";
+    folderLbl.textContent = "Thư mục phân loại (Category)";
+    const folderListId = `rto-folders-${job.job_id}`;
+    const folderInput = document.createElement("input");
+    folderInput.type = "text";
+    folderInput.className = "input";
+    folderInput.setAttribute("list", folderListId);
+    folderInput.placeholder = "Tech-AI, Design-UI, Cooking...";
+    folderInput.value = job.folder || "General";
+    const folderDatalist = document.createElement("datalist");
+    folderDatalist.id = folderListId;
+    const defaultCategories = [
+      "Tech-AI",
+      "Design-UI",
+      "Cooking",
+      "Productivity",
+      "Finance",
+      "Health",
+      "Career",
+      "Lifestyle",
+      "General",
+    ];
+    const folderChoices = Array.from(
+      new Set([...(Array.isArray(job.existing_folders) ? job.existing_folders : []), ...defaultCategories])
+    );
+    for (const f of folderChoices) {
+      const opt = document.createElement("option");
+      opt.value = f;
+      folderDatalist.appendChild(opt);
+    }
+    folderWrap.appendChild(folderLbl);
+    folderWrap.appendChild(folderInput);
+    folderWrap.appendChild(folderDatalist);
+    card.appendChild(folderWrap);
+
     const contentWrap = document.createElement("div");
     contentWrap.className = "field-group";
     const contentHeader = document.createElement("div");
@@ -685,6 +723,7 @@
       const act = actionSelect.value;
       targetWrap.classList.toggle("hidden", act !== "MERGE");
       titleWrap.classList.toggle("hidden", act !== "CREATE");
+      folderWrap.classList.toggle("hidden", act !== "CREATE");
       contentWrap.classList.toggle("hidden", act === "SKIP");
       if (diffBtn) {
         diffBtn.classList.toggle("hidden", act !== "MERGE");
@@ -703,6 +742,7 @@
       const payload = { job_id: job.job_id, action: act };
       if (act === "CREATE") {
         payload.title = titleInput.value.trim();
+        payload.folder = folderInput.value.trim();
         payload.content = textarea.value;
       } else if (act === "MERGE") {
         payload.target_note = targetSelect.value;
