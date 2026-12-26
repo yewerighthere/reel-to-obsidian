@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -21,6 +22,7 @@ public sealed class GeminiService
     private static readonly Regex SpacesOrUnderscores = new(@"[\s_]+", RegexOptions.Compiled);
     private static readonly Regex NonTagChars = new(@"[^a-z0-9\-]", RegexOptions.Compiled);
     private static readonly Regex MultiDash = new(@"-{2,}", RegexOptions.Compiled);
+    private static readonly Regex LeadingBullet = new(@"^(?:[-•]\s+|\*(?!\*)\s+)", RegexOptions.Compiled);
 
     private readonly HttpClient _httpClient;
     private readonly GeminiOptions _options;
@@ -72,15 +74,18 @@ public sealed class GeminiService
             var activeFile = await WaitForFileActiveAsync(uploaded.Name, apiKey, TimeSpan.FromMinutes(3), ct);
 
             const string prompt = """
-                Hãy xem và nghe toàn bộ video này, sau đó chắt lọc CHỈ phần kiến thức thuần túy bằng tiếng Việt súc tích, dễ áp dụng lại trong Obsidian.
-                Quy tắc bắt buộc:
-                - Viết tiếng Việt CÓ DẤU đầy đủ, tự nhiên (UTF-8).
+                Hãy xem và nghe toàn bộ video này, sau đó chắt lọc CHỈ phần kiến thức thuần túy để lưu vào Obsidian.
+                Quy tắc BẮT BUỘC:
+                - 100% tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8) cho `title`, `tldr`, `heading` và `items` (chỉ giữ nguyên tên riêng/thuật ngữ kỹ thuật tiếng Anh chuẩn và `tags` không dấu).
+                - TUYỆT ĐỐI KHÔNG viết tiếng Việt không dấu.
                 - KHÔNG nhắc tới nguồn video, URL, reel_id, Instagram, tên creator, CTA follow/like/share.
                 - KHÔNG bịa thêm kiến thức ngoài nội dung video.
-                - `title`: ngắn gọn, chuẩn hóa, rõ chủ đề.
-                - `tags`: 2–5 tag kebab-case chữ thường không dấu.
-                - `tldr`: 1–2 câu tóm tắt trọng tâm.
-                - `key_points`: danh sách ý chính hoặc các bước thực hiện cụ thể.
+                - `title`: tiêu đề tiếng Việt có dấu ngắn gọn, rõ chủ đề.
+                - `tags`: 2–5 tag kebab-case chữ thường không dấu (vd: ui-design, productivity).
+                - `tldr`: 1–2 câu tiếng Việt có dấu tóm tắt cốt lõi, đi thẳng vào trọng tâm.
+                - `sections`: tổ chức nội dung thật gọn gàng, dễ quét mắt (1 đến 4 nhóm hợp lý):
+                  * `heading`: tên nhóm ngắn gọn bằng tiếng Việt có dấu (để chuỗi rỗng "" nếu nội dung chỉ có 1 danh sách đơn giản).
+                  * `items`: các ý chính hoặc bước thực hiện; mỗi ý nên bắt đầu bằng `**Tên mục / Công cụ / Bước**: mô tả ngắn gọn, rõ ràng`.
                 """;
 
             var schema = new
@@ -91,9 +96,22 @@ public sealed class GeminiService
                     title = new { type = "STRING" },
                     tags = new { type = "ARRAY", items = new { type = "STRING" } },
                     tldr = new { type = "STRING" },
-                    key_points = new { type = "ARRAY", items = new { type = "STRING" } }
+                    sections = new
+                    {
+                        type = "ARRAY",
+                        items = new
+                        {
+                            type = "OBJECT",
+                            properties = new
+                            {
+                                heading = new { type = "STRING" },
+                                items = new { type = "ARRAY", items = new { type = "STRING" } }
+                            },
+                            required = new[] { "heading", "items" }
+                        }
+                    }
                 },
-                required = new[] { "title", "tags", "tldr", "key_points" }
+                required = new[] { "title", "tags", "tldr", "sections" }
             };
 
             var body = new
@@ -124,13 +142,16 @@ public sealed class GeminiService
             var tags = NormalizeTags(extracted.Tags);
             var cleanTitle = string.IsNullOrWhiteSpace(extracted.Title) ? "Ghi chú kiến thức" : extracted.Title.Trim();
             var cleanTldr = extracted.Tldr?.Trim() ?? string.Empty;
-            var cleanPoints = (extracted.KeyPoints ?? [])
-                .Select(p => p.Trim())
-                .Where(p => !string.IsNullOrEmpty(p))
+            var cleanSections = (extracted.Sections ?? [])
+                .Select(sec => new KnowledgeSection(
+                    sec.Heading?.Trim() ?? string.Empty,
+                    (sec.Items ?? []).Select(p => p.Trim()).Where(p => !string.IsNullOrEmpty(p)).ToList()
+                ))
+                .Where(sec => sec.Items.Count > 0)
                 .ToList();
 
-            var markdown = BuildMarkdown(cleanTitle, tags, cleanTldr, cleanPoints);
-            return new CandidateNote(cleanTitle, tags, cleanTldr, cleanPoints, markdown);
+            var markdown = BuildMarkdown(cleanTitle, tags, cleanTldr, cleanSections);
+            return new CandidateNote(cleanTitle, tags, cleanTldr, cleanSections, markdown);
         }
         finally
         {
@@ -221,9 +242,9 @@ public sealed class GeminiService
 
             Quy tắc nghiêm ngặt:
             - Chỉ giữ kiến thức thuần túy (KHÔNG thêm URL nguồn, reel_id hay metadata mạng xã hội).
-            - Nếu chọn `MERGE`, `target_note` PHẢI đúng tên file trong danh sách ứng viên, và `merged_markdown` phải giữ đúng định dạng: frontmatter YAML chỉ gồm `tags:` -> `# Tiêu đề` -> `## TL;DR` -> `## Điểm chính / Các bước`.
+            - Nếu chọn `MERGE`, `target_note` PHẢI đúng tên file trong danh sách ứng viên, và `merged_markdown` phải giữ đúng định dạng Obsidian gọn gàng: frontmatter YAML chỉ gồm `tags:` -> `# Tiêu đề` -> callout `> [!summary] TL;DR` -> `## Điểm chính / Các bước` (có thể chia `### Nhóm` và gạch đầu dòng `**Tên mục**: mô tả`).
             - Nếu chọn `SKIP`, `target_note` PHẢI đúng tên file ứng viên bị trùng.
-            - Phản hồi hoàn toàn bằng tiếng Việt CÓ DẤU đầy đủ, súc tích (UTF-8).
+            - Phản hồi hoàn toàn bằng tiếng Việt CÓ DẤU đầy đủ, chuẩn chính tả (UTF-8), TUYỆT ĐỐI không viết không dấu.
 
             ## KIẾN THỨC MỚI
             {candidate.Markdown}
@@ -403,40 +424,52 @@ public sealed class GeminiService
     {
         var model = _options.VideoModel.Trim();
         var url = $"{GeminiBaseUrl}/v1beta/models/{Uri.EscapeDataString(model)}:generateContent";
+        var serializedBody = JsonSerializer.Serialize(body);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
-        };
-        request.Headers.Add("x-goog-api-key", apiKey);
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(serializedBody, Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("x-goog-api-key", apiKey);
 
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("Gemini generateContent returned HTTP {StatusCode}.", (int)response.StatusCode);
-            throw new InvalidOperationException("Gemini API từ chối hoặc gặp lỗi khi phân tích.");
+            using var response = await _httpClient.SendAsync(request, ct);
+            var statusCode = (int)response.StatusCode;
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini generateContent returned HTTP {StatusCode} (attempt {Attempt}).", statusCode, attempt);
+                if (attempt == 1 && statusCode is 429 or 500 or 503)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                    continue;
+                }
+                throw new InvalidOperationException("Gemini API từ chối hoặc gặp lỗi khi phân tích.");
+            }
+
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            var text = doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString()?.Trim();
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                throw new InvalidOperationException("Gemini trả về phản hồi rỗng.");
+            }
+
+            if (text.StartsWith("```", StringComparison.Ordinal))
+            {
+                text = CodeFenceStart.Replace(text, string.Empty);
+                text = CodeFenceEnd.Replace(text, string.Empty).Trim();
+            }
+
+            return text;
         }
 
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        var text = doc.RootElement
-            .GetProperty("candidates")[0]
-            .GetProperty("content")
-            .GetProperty("parts")[0]
-            .GetProperty("text")
-            .GetString()?.Trim();
-
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new InvalidOperationException("Gemini trả về phản hồi rỗng.");
-        }
-
-        if (text.StartsWith("```", StringComparison.Ordinal))
-        {
-            text = CodeFenceStart.Replace(text, string.Empty);
-            text = CodeFenceEnd.Replace(text, string.Empty).Trim();
-        }
-
-        return text;
+        throw new InvalidOperationException("Gemini API từ chối hoặc gặp lỗi khi phân tích.");
     }
 
     private static GeminiFileInfo ParseFileInfo(JsonElement el, string fallbackMime)
@@ -471,7 +504,7 @@ public sealed class GeminiService
                 {
                     continue;
                 }
-                var tag = raw.Trim().ToLowerInvariant().TrimStart('#');
+                var tag = FoldVietnameseDiacritics(raw.Trim().ToLowerInvariant().TrimStart('#'));
                 tag = SpacesOrUnderscores.Replace(tag, "-");
                 tag = NonTagChars.Replace(tag, string.Empty);
                 tag = MultiDash.Replace(tag, "-").Trim('-');
@@ -484,7 +517,21 @@ public sealed class GeminiService
         return result.Count > 0 ? result : ["knowledge"];
     }
 
-    public static string BuildMarkdown(string title, List<string> tags, string tldr, List<string> keyPoints)
+    private static string FoldVietnameseDiacritics(string input)
+    {
+        var normalized = input.Replace('đ', 'd').Replace('Đ', 'D').Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(normalized.Length);
+        foreach (var ch in normalized)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(ch);
+            }
+        }
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    public static string BuildMarkdown(string title, List<string> tags, string tldr, List<KnowledgeSection> sections)
     {
         var cleanTitle = title.Trim().TrimStart('#').Trim();
         if (string.IsNullOrEmpty(cleanTitle))
@@ -503,21 +550,46 @@ public sealed class GeminiService
         sb.AppendLine();
         sb.AppendLine($"# {cleanTitle}");
         sb.AppendLine();
-        sb.AppendLine("## TL;DR");
-        sb.AppendLine(tldr.Trim());
+        sb.AppendLine("> [!summary] TL;DR");
+        foreach (var line in (tldr ?? string.Empty).Replace("\r\n", "\n").Trim().Split('\n'))
+        {
+            sb.AppendLine($"> {line.Trim()}");
+        }
         sb.AppendLine();
         sb.AppendLine("## Điểm chính / Các bước");
-        if (keyPoints.Count == 0)
+
+        if (sections.Count == 0)
         {
+            sb.AppendLine();
             sb.AppendLine("- (Chưa có điểm chính)");
         }
         else
         {
-            foreach (var point in keyPoints)
+            for (var i = 0; i < sections.Count; i++)
             {
-                sb.AppendLine($"- {point.Trim()}");
+                var section = sections[i];
+                var heading = (section.Heading ?? string.Empty).Trim().TrimStart('#').Trim();
+                if (!string.IsNullOrEmpty(heading) && (sections.Count > 1 || !string.Equals(heading, "Điểm chính / Các bước", StringComparison.OrdinalIgnoreCase)))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine($"### {heading}");
+                }
+                else if (i == 0)
+                {
+                    sb.AppendLine();
+                }
+
+                foreach (var item in section.Items)
+                {
+                    var cleanedItem = LeadingBullet.Replace(item.Trim(), string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(cleanedItem))
+                    {
+                        sb.AppendLine($"- {cleanedItem}");
+                    }
+                }
             }
         }
+
         return sb.ToString().Replace("\r\n", "\n");
     }
 

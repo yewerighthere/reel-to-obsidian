@@ -126,18 +126,23 @@ public sealed record ConfirmResponse(
 
 // --- Internal Domain Records ---
 
+public sealed record KnowledgeSection(
+    [property: JsonPropertyName("heading")] string? Heading,
+    [property: JsonPropertyName("items")] List<string> Items
+);
+
 public sealed record ExtractedKnowledge(
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("tags")] List<string> Tags,
     [property: JsonPropertyName("tldr")] string Tldr,
-    [property: JsonPropertyName("key_points")] List<string> KeyPoints
+    [property: JsonPropertyName("sections")] List<KnowledgeSection> Sections
 );
 
 public sealed record CandidateNote(
     string Title,
     List<string> Tags,
     string Tldr,
-    List<string> KeyPoints,
+    List<KnowledgeSection> Sections,
     string Markdown
 );
 
