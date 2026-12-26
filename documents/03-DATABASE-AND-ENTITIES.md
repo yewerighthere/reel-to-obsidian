@@ -32,13 +32,13 @@ erDiagram
 
 ### Implemented DTOs (`backend/Models/Contracts.cs`)
 - `AnalyzeRequest`: `{ url: string }`
-- `ConfirmRequest`: `{ job_id: string, action: "CREATE" | "MERGE" | "SKIP", title?: string, content?: string, target_note?: string }`
+- `ConfirmRequest`: `{ job_id: string, action: "CREATE" | "MERGE" | "SKIP", title?: string, content?: string, target_note?: string, folder?: string }`
 - `SourceKind`: `Video` | `InstagramPost` | `WebArticle`
 - `QueueJobSnapshot`: `{ queue_id, source_kind, stage, message, job_id?, error_detail?, created_at, updated_at }`
-- `ExtractedKnowledge`: `{ title, tags[], tldr, sections: [{ heading, items[] }] }`
+- `ExtractedKnowledge`: `{ title, category, tags[], tldr, sections: [{ heading, items[] }] }`
 - `DedupDecision`: `{ suggested_action, target_note?, reason, final_title, final_tags[], merged_markdown? }`
-- `SimilarityMatch`: `{ note_name, title, score }`
-- `PendingJobPayload`: `{ job_id, suggested_action, target_note?, reason, title, tags[], content, candidate_title, candidate_content, matches[], created_at, original_content? }`
+- `SimilarityMatch`: `{ note_name, title, score }` *(dùng relative path dạng `<Category>/<Title>.md`)*
+- `PendingJobPayload`: `{ job_id, suggested_action, target_note?, reason, title, tags[], content, candidate_title, candidate_content, matches[], created_at, original_content?, folder?, existing_folders? }`
 
 ### Enum / Action Lifecycle
 - `suggested_action` / `action`:

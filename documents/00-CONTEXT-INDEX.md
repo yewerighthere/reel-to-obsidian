@@ -18,7 +18,7 @@
 | **AI Multimodal & Embedding** | Gemini REST API via `HttpClient` (`gemini-3.5-flash-lite`, `gemini-embedding-001` 768 dim) | External API |
 | **Vector Cache & State** | SQLite (`Microsoft.Data.Sqlite`) + Cosine Similarity in-memory | `backend/data/cache.db` |
 | **Backup Storage** | Local filesystem (copy bản gốc trước khi `MERGE`) | `backend/data/.backup/` |
-| **Obsidian Vault** | Markdown phẳng + YAML `tags` + `Knowledge Index.md` | `<VAULT_PATH>/Knowledge` |
+| **Obsidian Vault** | Subfolder 1 cấp theo chủ đề tiếng Anh (`Tech-AI/`, `Design-UI/`, `Cooking/`, ...) + YAML `tags` + `Knowledge Index.md` gom nhóm | `<VAULT_PATH>/Knowledge/<Category>` |
 
 ## Golden Rules & Guardrails
 - **Pure Knowledge Only**: **Không** lưu `reel_id`, URL nguồn hay IG metadata trong note Vault, `Knowledge Index.md`, hay `pending_jobs`.
