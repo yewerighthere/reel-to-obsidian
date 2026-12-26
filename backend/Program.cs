@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ReelToObsidian.Backend.Models;
 using ReelToObsidian.Backend.Services;
 
@@ -99,6 +100,63 @@ app.MapGet("/pending", (VaultSyncService vault) =>
     return Results.Ok(new PendingListResponse(items, items.Count));
 });
 
+static async Task<PendingJobPayload> RunAnalyzePipelineAsync(
+    Uri validatedUri,
+    MediaService media,
+    GeminiService gemini,
+    VaultSyncService vault,
+    StorageOptions storageOptions,
+    Func<string, string, Task>? onStage,
+    CancellationToken ct)
+{
+    async Task NotifyAsync(string stage, string message)
+    {
+        if (onStage is not null)
+        {
+            await onStage(stage, message);
+        }
+    }
+
+    // 1. Download temp video and guarantee local deletion in finally (using block).
+    await NotifyAsync("download", "Đang tải video tạm (yt-dlp)...");
+    CandidateNote candidate;
+    using (var videoSession = await media.DownloadTempVideoAsync(validatedUri, ct))
+    {
+        // 2. Upload & extract pure Vietnamese knowledge via Gemini.
+        await NotifyAsync("extract", "Đang upload & trích xuất kiến thức bằng Gemini...");
+        candidate = await gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, ct);
+    }
+
+    // 3. Sync Vault embeddings incrementally & find Top-K similar notes.
+    await NotifyAsync("embed", "Đang đồng bộ embedding & so khớp Top 3 trong Vault...");
+    await vault.SyncEmbeddingsAsync(gemini.ComputeEmbeddingAsync, ct);
+    var candidateEmbedding = await gemini.ComputeEmbeddingAsync(candidate.Markdown, ct);
+    var topMatches = await vault.FindTopSimilarAsync(candidateEmbedding, storageOptions.SimilarityTopK, ct);
+
+    // 4. Ask Gemini to recommend CREATE / MERGE / SKIP (+ merged markdown when MERGE).
+    await NotifyAsync("dedup", "Đang đánh giá trùng lặp (CREATE / MERGE / SKIP)...");
+    var decision = await gemini.DecideDedupActionAsync(candidate, topMatches, ct);
+
+    // 5. Persist pure knowledge preview only (NO source URL or reel_id).
+    var jobId = Guid.NewGuid().ToString();
+    var payload = new PendingJobPayload(
+        JobId: jobId,
+        SuggestedAction: decision.SuggestedAction,
+        TargetNote: decision.TargetNote,
+        Reason: decision.Reason,
+        Title: decision.FinalTitle,
+        Tags: decision.FinalTags,
+        Content: decision.Content,
+        CandidateTitle: candidate.Title,
+        CandidateContent: candidate.Markdown,
+        Matches: topMatches.Select(m => new SimilarityMatchDto(m.NoteName, m.Title, m.Score)).ToList(),
+        CreatedAt: DateTimeOffset.UtcNow.ToString("O")
+    );
+
+    vault.SavePendingJob(payload);
+    return payload;
+}
+
 app.MapPost("/analyze", async (
     AnalyzeRequest req,
     MediaService media,
@@ -134,40 +192,7 @@ app.MapPost("/analyze", async (
 
     try
     {
-        // 1. Download temp video and guarantee local deletion in finally (using block).
-        CandidateNote candidate;
-        using (var videoSession = await media.DownloadTempVideoAsync(validatedUri, ct))
-        {
-            candidate = await gemini.ExtractKnowledgeFromVideoAsync(videoSession.VideoFilePath, ct);
-        }
-
-        // 2. Sync Vault note embeddings incrementally (SHA-256 cache).
-        await vault.SyncEmbeddingsAsync(gemini.ComputeEmbeddingAsync, ct);
-
-        // 3. Compute embedding for candidate knowledge & find Top-K similar notes.
-        var candidateEmbedding = await gemini.ComputeEmbeddingAsync(candidate.Markdown, ct);
-        var topMatches = await vault.FindTopSimilarAsync(candidateEmbedding, storageOptions.SimilarityTopK, ct);
-
-        // 4. Ask Gemini to recommend CREATE / MERGE / SKIP (+ merged markdown when MERGE).
-        var decision = await gemini.DecideDedupActionAsync(candidate, topMatches, ct);
-
-        // 5. Persist pure knowledge preview only (NO source URL or reel_id).
-        var jobId = Guid.NewGuid().ToString();
-        var payload = new PendingJobPayload(
-            JobId: jobId,
-            SuggestedAction: decision.SuggestedAction,
-            TargetNote: decision.TargetNote,
-            Reason: decision.Reason,
-            Title: decision.FinalTitle,
-            Tags: decision.FinalTags,
-            Content: decision.Content,
-            CandidateTitle: candidate.Title,
-            CandidateContent: candidate.Markdown,
-            Matches: topMatches.Select(m => new SimilarityMatchDto(m.NoteName, m.Title, m.Score)).ToList(),
-            CreatedAt: DateTimeOffset.UtcNow.ToString("O")
-        );
-
-        vault.SavePendingJob(payload);
+        var payload = await RunAnalyzePipelineAsync(validatedUri, media, gemini, vault, storageOptions, null, ct);
         return Results.Ok(payload);
     }
     catch (InvalidOperationException ex)
@@ -181,6 +206,92 @@ app.MapPost("/analyze", async (
         return Results.Json(
             new ErrorResponse("Phân tích video thất bại do lỗi hệ thống nội bộ."),
             statusCode: StatusCodes.Status500InternalServerError);
+    }
+});
+
+app.MapPost("/analyze/stream", async (
+    HttpContext httpContext,
+    AnalyzeRequest req,
+    MediaService media,
+    GeminiService gemini,
+    VaultSyncService vault,
+    StorageOptions storageOptions,
+    ILogger<Program> logger,
+    CancellationToken ct) =>
+{
+    Uri validatedUri;
+    try
+    {
+        validatedUri = await media.ValidateVideoUrlAsync(req.Url, ct);
+    }
+    catch (ArgumentException ex)
+    {
+        httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await httpContext.Response.WriteAsJsonAsync(new ErrorResponse(ex.Message), ct);
+        return;
+    }
+
+    if (!gemini.IsConfigured())
+    {
+        httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await httpContext.Response.WriteAsJsonAsync(
+            new ErrorResponse("Chưa cấu hình Gemini API key (user-secrets hoặc biến môi trường GEMINI_API_KEY)."),
+            ct);
+        return;
+    }
+
+    if (!media.IsYtDlpAvailable())
+    {
+        httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await httpContext.Response.WriteAsJsonAsync(
+            new ErrorResponse("Chưa tìm thấy yt-dlp trên PATH. Hãy cài yt-dlp và ffmpeg trước khi phân tích video."),
+            ct);
+        return;
+    }
+
+    httpContext.Response.StatusCode = StatusCodes.Status200OK;
+    httpContext.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
+    httpContext.Response.Headers.CacheControl = "no-cache";
+    httpContext.Response.Headers["X-Accel-Buffering"] = "no";
+
+    async Task WriteSseAsync(string eventName, object data)
+    {
+        var json = JsonSerializer.Serialize(data);
+        await httpContext.Response.WriteAsync($"event: {eventName}\ndata: {json}\n\n", ct);
+        await httpContext.Response.Body.FlushAsync(ct);
+    }
+
+    var currentStage = "download";
+    try
+    {
+        var payload = await RunAnalyzePipelineAsync(
+            validatedUri,
+            media,
+            gemini,
+            vault,
+            storageOptions,
+            async (stage, message) =>
+            {
+                currentStage = stage;
+                await WriteSseAsync("stage", new { stage, message });
+            },
+            ct);
+
+        await WriteSseAsync("done", payload);
+    }
+    catch (OperationCanceledException)
+    {
+        // Client disconnected
+    }
+    catch (InvalidOperationException ex)
+    {
+        logger.LogWarning("Analyze stream failed at stage {Stage}: {Message}", currentStage, ex.Message);
+        await WriteSseAsync("error", new { stage = currentStage, detail = ex.Message });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Unexpected error during /analyze/stream at stage {Stage}.", currentStage);
+        await WriteSseAsync("error", new { stage = currentStage, detail = "Phân tích video thất bại do lỗi hệ thống nội bộ." });
     }
 });
 
