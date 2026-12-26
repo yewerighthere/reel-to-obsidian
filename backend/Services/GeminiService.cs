@@ -109,6 +109,87 @@ public sealed class GeminiService
         }
     }
 
+    public async Task<CandidateNote> ExtractKnowledgeFromTextAsync(
+        string pageTitle,
+        string articleText,
+        IReadOnlyList<string> existingTags,
+        CancellationToken ct)
+    {
+        var apiKey = RequireApiKey();
+        var prompt = BuildExtractionPrompt("bài viết dưới đây", existingTags);
+        var fullInput = string.IsNullOrWhiteSpace(pageTitle)
+            ? $"{prompt}\n\n## NỘI DUNG BÀI VIẾT\n{articleText}"
+            : $"{prompt}\n\n## TIÊU ĐỀ TRANG\n{pageTitle}\n\n## NỘI DUNG BÀI VIẾT\n{articleText}";
+
+        var body = new
+        {
+            contents = new object[]
+            {
+                new { parts = new object[] { new { text = fullInput } } }
+            },
+            generationConfig = new
+            {
+                temperature = 0.2,
+                responseMimeType = "application/json",
+                responseSchema = BuildExtractionSchema()
+            }
+        };
+
+        return await GenerateCandidateNoteAsync(body, apiKey, ct);
+    }
+
+    public async Task<CandidateNote> ExtractKnowledgeFromImagesAsync(
+        IReadOnlyList<string> imagePaths,
+        string captionText,
+        IReadOnlyList<string> existingTags,
+        CancellationToken ct)
+    {
+        var apiKey = RequireApiKey();
+        var prompt = BuildExtractionPrompt("bộ ảnh (carousel) và mô tả kèm theo", existingTags);
+        var parts = new List<object>();
+
+        foreach (var path in imagePaths)
+        {
+            var bytes = await File.ReadAllBytesAsync(path, ct);
+            parts.Add(new
+            {
+                inlineData = new
+                {
+                    mimeType = GetImageMimeType(path),
+                    data = Convert.ToBase64String(bytes)
+                }
+            });
+        }
+
+        var textPart = string.IsNullOrWhiteSpace(captionText)
+            ? prompt
+            : $"{prompt}\n\n## MÔ TẢ KÈM THEO\n{captionText}";
+        parts.Add(new { text = textPart });
+
+        var body = new
+        {
+            contents = new object[]
+            {
+                new { parts = parts.ToArray() }
+            },
+            generationConfig = new
+            {
+                temperature = 0.2,
+                responseMimeType = "application/json",
+                responseSchema = BuildExtractionSchema()
+            }
+        };
+
+        return await GenerateCandidateNoteAsync(body, apiKey, ct);
+    }
+
+    private static string GetImageMimeType(string filePath) => Path.GetExtension(filePath).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        _ => "image/jpeg"
+    };
+
     private static string BuildExtractionPrompt(string sourceNoun, IReadOnlyList<string> existingTags)
     {
         var tagHint = existingTags.Count > 0

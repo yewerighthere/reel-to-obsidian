@@ -125,6 +125,37 @@ public sealed record ConfirmResponse(
     [property: JsonPropertyName("message")] string Message
 );
 
+public enum SourceKind
+{
+    Video,
+    InstagramPost,
+    WebArticle
+}
+
+public sealed record QueueJobSnapshot(
+    [property: JsonPropertyName("queue_id")] string QueueId,
+    [property: JsonPropertyName("source_kind")] string SourceKind,
+    [property: JsonPropertyName("stage")] string Stage,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("job_id")] string? JobId,
+    [property: JsonPropertyName("error_detail")] string? ErrorDetail,
+    [property: JsonPropertyName("created_at")] string CreatedAt,
+    [property: JsonPropertyName("updated_at")] string UpdatedAt
+);
+
+public sealed record QueueEnqueueResponse(
+    [property: JsonPropertyName("queue_id")] string QueueId,
+    [property: JsonPropertyName("source_kind")] string SourceKind,
+    [property: JsonPropertyName("stage")] string Stage,
+    [property: JsonPropertyName("message")] string Message
+);
+
+public sealed record QueueListResponse(
+    [property: JsonPropertyName("items")] List<QueueJobSnapshot> Items,
+    [property: JsonPropertyName("active_count")] int ActiveCount,
+    [property: JsonPropertyName("queued_count")] int QueuedCount
+);
+
 // --- Internal Domain Records ---
 
 public sealed record KnowledgeSection(
