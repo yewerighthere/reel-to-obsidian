@@ -73,17 +73,40 @@ public sealed class MediaService
         }
     }
 
-    public async Task<Uri> ValidateVideoUrlAsync(string? rawUrl, CancellationToken ct)
+    public bool IsAllowedVideoHost(string host)
+    {
+        var normalizedHost = host.Trim().TrimEnd('.').ToLowerInvariant();
+        return _options.AllowedHosts.Any(allowed =>
+        {
+            var normalized = allowed.Trim().TrimEnd('.').ToLowerInvariant();
+            return normalizedHost == normalized || normalizedHost.EndsWith("." + normalized, StringComparison.Ordinal);
+        });
+    }
+
+    public SourceKind DetectSourceKind(Uri uri)
+    {
+        var host = uri.Host.Trim().TrimEnd('.').ToLowerInvariant();
+        if (IsInstagramHost(host) && uri.AbsolutePath.StartsWith("/p/", StringComparison.OrdinalIgnoreCase))
+        {
+            return SourceKind.InstagramPost;
+        }
+        return IsAllowedVideoHost(host) ? SourceKind.Video : SourceKind.WebArticle;
+    }
+
+    public Task<Uri> ValidateVideoUrlAsync(string? rawUrl, CancellationToken ct)
+        => ValidatePublicUriAsync(rawUrl, requireVideoAllowlist: true, ct);
+
+    public async Task<Uri> ValidatePublicUriAsync(string? rawUrl, bool requireVideoAllowlist, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(rawUrl))
         {
-            throw new ArgumentException("URL video không được để trống.");
+            throw new ArgumentException("URL không được để trống.");
         }
 
         var trimmed = rawUrl.Trim();
         if (trimmed.Length > MaxUrlLength)
         {
-            throw new ArgumentException("URL video vượt quá độ dài cho phép.");
+            throw new ArgumentException("URL vượt quá độ dài cho phép.");
         }
 
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
@@ -104,12 +127,7 @@ public sealed class MediaService
             throw new ArgumentException("Không chấp nhận URL trỏ về địa chỉ nội bộ.");
         }
 
-        var isAllowed = _options.AllowedHosts.Any(allowed =>
-        {
-            var normalized = allowed.Trim().TrimEnd('.').ToLowerInvariant();
-            return host == normalized || host.EndsWith("." + normalized, StringComparison.Ordinal);
-        });
-        if (!isAllowed)
+        if (requireVideoAllowlist && !IsAllowedVideoHost(host))
         {
             throw new ArgumentException("Domain video chưa nằm trong danh sách cho phép.");
         }
