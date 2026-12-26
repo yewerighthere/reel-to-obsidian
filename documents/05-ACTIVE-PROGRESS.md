@@ -3,28 +3,28 @@
 > Live Memory Bank cập nhật theo từng cột mốc.
 
 ## 1. Completed Milestones
-- Chốt toàn bộ spec MVP `reel-to-obsidian` (pure knowledge only, Vault riêng, SQLite embedding cache, dedup Top 3, Chrome Side Panel MV3, backup trước `MERGE`).
+- Chốt toàn bộ spec MVP `reel-to-obsidian` (pure knowledge only, Vault riêng, SQLite embedding cache, dedup Top 3, Chrome/Edge Side Panel MV3, backup trước `MERGE`).
 - Khởi tạo Vault riêng mới với `Knowledge/Knowledge Index.md`.
-- Scaffold **Chrome Side Panel Extension (MV3)** tại `extension/`.
-- Hoàn tất bộ tài liệu `documents/00..05` đã hardening & ẩn toàn bộ thông tin cá nhân để sẵn sàng push Git.
-- Chuyển đổi xong backend sang **ASP.NET Core `.NET 8 LTS` (`net8.0`) Minimal API** (`Program.cs`, `Models/Contracts.cs`, `Services/MediaService.cs`, `Services/GeminiService.cs`, `Services/VaultSyncService.cs`) kèm toàn bộ hardening bảo mật (`/sec`).
-- Làm sạch `README.md`, `.gitignore` và thêm workspace rule `AGENTS.md` cho Antigravity.
+- Hoàn tất bộ tài liệu `documents/00..05` đã hardening & ẩn toàn bộ thông tin cá nhân cho Git.
+- Hoàn tất backend **ASP.NET Core `.NET 8 LTS` (`net8.0`) Minimal API** kèm toàn bộ hardening bảo mật (`/sec`), `launchSettings.json`, và fix tương thích SourceLink với repo Git `sha256`.
+- Nâng cấp Side Panel Extension (`yt-dlp` status trên thanh health, nút `Copy MD`, hiển thị tên file backup khi `MERGE`).
+- Cài đặt `yt-dlp` + `ffmpeg`, cấu hình `Gemini:ApiKey` qua `dotnet user-secrets`, và nâng mặc định model sang `gemini-3.5-flash-lite`.
+- **Verify E2E thành công** với 2 video ngắn thật: tải video tạm → trích xuất kiến thức thuần túy → tính embedding + cosine similarity → dedup → `CREATE` 2 note trong Vault → tự động cập nhật `Knowledge Index.md` → `0` file tạm sót lại & `0` rò rỉ URL/`reel_id`.
+- Khởi tạo Git repo (`sha256`), thêm workspace rules `AGENTS.md`, commit chuyên nghiệp theo từng module và push lên GitHub.
 
 ## 2. Current Active Focus
-- Đang hoàn tất verify (`dotnet build`, kiểm tra JSON/JS extension, smoke test `/health` & `/pending`) và khởi tạo Git repo + commit chuyên nghiệp từng module.
+- MVP đã hoạt động E2E hoàn chỉnh ở backend + Vault; chỉ còn 2 bước cấu hình phía trình duyệt **Microsoft Edge** của user (`Extension ID` cho CORS và tùy chọn `cookies.txt` cho Reels yêu cầu đăng nhập).
 
 ## 3. Known Gaps & Blockers
 
 | Priority | Item | Chi tiết |
 | :--- | :--- | :--- |
-| **P1** | Thiếu `yt-dlp` & `ffmpeg` trên `PATH` | Cần cài (`winget install yt-dlp.yt-dlp; winget install Gyan.FFmpeg`) trước khi test E2E `POST /analyze`. |
-| **P1** | Thiếu `GEMINI_API_KEY`, `Cors:AllowedExtensionId` & `cookies.txt` | User tự cấu hình qua `dotnet user-secrets` hoặc `appsettings.Development.json` và xuất `cookies.txt` IG riêng. |
-| **P1** | Chưa có GitHub remote URL | Sẽ khởi tạo Git & commit từng module ở local; chờ user cung cấp remote URL để `git push`. |
-| **P2** | Lưu ý vòng đời `.NET 8` | Theo lựa chọn hiện tại vẫn dùng `net8.0` cho MVP localhost (lưu ý `.NET 8` đã EOL từ `10/11/2026`; cân nhắc nâng `net10.0` nếu mở rộng ra ngoài localhost hoặc cần patch bảo mật). |
-| **P2** | Extension chưa hỗ trợ gửi `X-Local-Token` trên UI | Backend đã sẵn sàng kiểm tra `X-Local-Token` khi bật; nếu bật token, cần bổ sung ô nhập/lưu `chrome.storage.local` bên `extension/sidepanel.js`. |
-| **P2** | Extension chưa load thử trên Chrome | Chưa test `Load unpacked` và gọi E2E với backend thật. |
+| **P1** | Chưa cấu hình `Cors:AllowedExtensionId` | User load unpacked `extension/` trên `edge://extensions/` rồi set `Cors:AllowedExtensionId` trong `dotnet user-secrets` để mở CORS cho Side Panel. |
+| **P2** | Chưa xuất `backend/cookies.txt` | Video public đã tải được không cần cookie, nhưng Reels yêu cầu đăng nhập sẽ cần `cookies.txt` riêng của `instagram.com`. |
+| **P2** | Lưu ý vòng đời `.NET 8` | Theo lựa chọn hiện tại vẫn dùng `net8.0` cho MVP localhost (cân nhắc nâng `net10.0` nếu mở rộng ngoài localhost). |
 
 ## 4. Next Steps
-1. Cung cấp GitHub repo remote URL → `git remote add origin <URL>` và `git push -u origin main`.
-2. Cài `yt-dlp` + `ffmpeg`, xuất `backend/cookies.txt`, cấu hình `Gemini:ApiKey` & `Cors:AllowedExtensionId`.
-3. Test E2E trên Chrome (`Load unpacked` → mở Side Panel → `POST /analyze` → preview/override → `POST /confirm`).
+1. User load unpacked `extension/` trên Microsoft Edge (`edge://extensions/`), lấy **Extension ID** và chạy:
+   `cd backend; dotnet user-secrets set "Cors:AllowedExtensionId" "<EXTENSION_ID>"`
+2. (Tùy chọn) Xuất `cookies.txt` cho `instagram.com` vào `backend/cookies.txt` nếu cần phân tích Reels yêu cầu đăng nhập.
+3. Chạy `cd backend; dotnet run`, mở Side Panel trên Edge và mở Vault trong Obsidian để sử dụng hằng ngày.
