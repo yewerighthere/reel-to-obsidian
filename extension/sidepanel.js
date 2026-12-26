@@ -51,6 +51,7 @@ async function checkHealth() {
 
     const flags = [
       `Vault: ${data.vault_exists ? "OK" : "Thiếu"}`,
+      `yt-dlp: ${data.yt_dlp_available ? "OK" : "Thiếu"}`,
       `Cookies: ${data.cookies_exists ? "OK" : "Thiếu"}`,
       `Indexed: ${data.indexed_notes}`,
     ];
@@ -200,6 +201,22 @@ function buildPendingCard(job) {
 
   const swapWrap = document.createElement("div");
   swapWrap.className = "inline-actions";
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "btn-link";
+  copyBtn.textContent = "Copy MD";
+  copyBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+      copyBtn.textContent = "Đã copy!";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy MD";
+      }, 1500);
+    } catch {
+      showStatus("Không thể copy vào clipboard.", "warn");
+    }
+  });
+  swapWrap.appendChild(copyBtn);
   if (job.candidate_content && job.candidate_content !== job.content) {
     const useNewBtn = document.createElement("button");
     useNewBtn.type = "button";
@@ -263,7 +280,8 @@ function buildPendingCard(job) {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      showStatus(res.message || "Hoàn tất.", "success");
+      const backupSuffix = res.backup_file ? ` (Backup: ${res.backup_file})` : "";
+      showStatus(`${res.message || "Hoàn tất."}${backupSuffix}`, "success");
       await Promise.all([loadPending(), checkHealth()]);
     } catch (err) {
       showStatus(`Xác nhận thất bại: ${err.message}`, "error");
