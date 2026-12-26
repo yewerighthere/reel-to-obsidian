@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Reel to Obsidian",
-  "version": "0.1.0",
-  "description": "Phân tích video ngắn thành ghi chú kiến thức tiếng Việt thuần túy và đồng bộ vào Obsidian KnowledgeVault.",
+  "version": "0.2.0",
+  "description": "Hộp nổi 1-click chắt lọc kiến thức tiếng Việt từ Reels, Shorts, TikTok, IG Carousel và bài viết Web vào Obsidian KnowledgeVault.",
   "permissions": [
-    "sidePanel",
     "activeTab",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
     "http://localhost:8765/*",
@@ -16,9 +16,14 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Mở Reel to Obsidian"
+    "default_title": "Mở Reel to Obsidian (Alt+S)"
   },
-  "side_panel": {
-    "default_path": "sidepanel.html"
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "Mở hộp nổi Reel to Obsidian trên trang hiện tại"
+    }
   }
 }
