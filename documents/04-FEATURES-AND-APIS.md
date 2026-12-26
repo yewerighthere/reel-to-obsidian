@@ -1,0 +1,35 @@
+# 04 — Features & APIs
+
+## 1. API Contract Conventions
+- **Base URL**: `http://127.0.0.1:8765` (bind loopback only, không expose ra `0.0.0.0`).
+- **CORS & Auth**:
+  - Khóa CORS về đúng `chrome-extension://<EXTENSION_ID>` (không dùng wildcard `*`).
+  - Hỗ trợ tùy chọn header `X-Local-Token` (cấu hình qua `user-secrets`/env var) để chặn tiến trình/extension lạ trên máy gọi API cục bộ.
+- **Content-Type**: `application/json; charset=utf-8` (JSON field names dùng `snake_case` để khớp tuyệt đối với Chrome Extension hiện tại).
+- **Error Format**: `{ "detail": "<thông báo tiếng Việt đã lọc>" }` kèm HTTP status:
+  - `400`: Input không hợp lệ (URL sai scheme / ngoài allowlist / trỏ IP nội bộ, thiếu `target_note` khi `MERGE`, `content` rỗng, path traversal).
+  - `401`: Thiếu hoặc sai `X-Local-Token` (khi bật chế độ token).
+  - `404`: Không tìm thấy `job_id` hoặc file `target_note`.
+  - `500`: Lỗi hệ thống/ngoại vi đã lọc an toàn (**không** trả raw stack trace, stderr `yt-dlp`, đường dẫn host, đường dẫn `cookies.txt` hay secret).
+
+### Chi tiết Payload Endpoints
+- **`GET /health`** → `{ status, gemini_configured, video_model, embed_model, vault_exists, notes_dir_exists, cookies_exists, yt_dlp_available, indexed_notes, pending_count }`
+- **`GET /pending`** → `{ items: PendingJobPayload[], count: number }`
+- **`POST /analyze`**
+  - Request: `{ "url": "https://..." }` (validate allowlist domain + chặn SSRF; chỉ gửi `cookies.txt` khi host là `instagram.com` / `*.instagram.com`)
+  - Response: `PendingJobPayload` (KHÔNG trả lại `url`/`reel_id`)
+- **`POST /confirm`**
+  - Request: `{ "job_id": "...", "action": "CREATE|MERGE|SKIP", "title"?: "...", "content"?: "...", "target_note"?: "..." }`
+  - Response: `{ status: "ok", action, saved_note?, backup_file?, message }` *(chỉ trả tên file backup, không trả đường dẫn tuyệt đối ổ cứng)*
+
+## 2. Feature & Endpoint Status Matrix
+
+| Module / Feature | Endpoint / Screen | Status | Key Files | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Vault mới & Index** | `Knowledge Index.md` | ✅ Done | `<VAULT_PATH>/Knowledge/Knowledge Index.md` | Đã khởi tạo tách riêng khỏi các Vault khác |
+| **Chrome Side Panel UI** | `sidepanel.html` / `background.js` | ✅ Scaffolded | `extension/manifest.json`, `extension/sidepanel.js` | UI lấy URL, preview, override & confirm |
+| **Health Check** | `GET /health` | ✅ Implemented (`.NET 8`) | `backend/Program.cs` | Trả trạng thái server, Gemini key, Vault, cookies, `yt-dlp` |
+| **List Pending Jobs** | `GET /pending` | ✅ Implemented (`.NET 8`) | `backend/Services/VaultSyncService.cs` | Đọc từ `pending_jobs` trong `cache.db` (pure knowledge) |
+| **Analyze Video Pipeline** | `POST /analyze` | ✅ Implemented (`.NET 8`) | `backend/Services/MediaService.cs`, `backend/Services/GeminiService.cs` | Allowlist + anti-SSRF + scoped cookies + Gemini REST + dedup Top 3 |
+| **Confirm / Override / Merge** | `POST /confirm` | ✅ Implemented (`.NET 8`) | `backend/Services/VaultSyncService.cs` | Atomic write + backup vào `backend/data/.backup/` trước khi `MERGE` |
+| **System Prerequisites** | `yt-dlp`, `ffmpeg`, `cookies.txt`, `GEMINI_API_KEY` | ❌ Missing | Local machine | Chưa có `yt-dlp`/`ffmpeg` trên `PATH`; cần cấu hình secret/cookies để test E2E |
